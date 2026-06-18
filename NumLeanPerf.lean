@@ -12,3 +12,11 @@ import NumLeanPerf.FloatArrayGemv.Implementations
 import NumLeanPerf.FloatArrayGer.Implementations
 import NumLeanPerf.FloatArrayGemm.Implementations
 import NumLeanPerf.FloatArraySin.Implementations
+import NumLeanPerf.FloatArrayInnerProductRank1.Implementations
+import NumLeanPerf.FloatArrayInnerProductRank2.Implementations
+import NumLeanPerf.FloatArrayInnerProductRank3.Implementations
+import NumLeanPerf.FloatArrayInnerProductRank4.Implementations
+import NumLeanPerf.FloatArrayStatsRank1.Implementations
+import NumLeanPerf.FloatArrayStatsRank2.Implementations
+import NumLeanPerf.FloatArrayStatsRank3.Implementations
+import NumLeanPerf.FloatArrayStatsRank4.Implementations

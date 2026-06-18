@@ -5,6 +5,8 @@ package «NumLeanPerf» where
   version := v!"0.1.0"
   moreLeancArgs := #["-march=native"]
 
+require "lecopivo" / NumLean from git "https://github.com/lecopivo/NumLean"
+
 lean_lib «NumLeanPerf»
 
 def sanitizeObjectName (path : FilePath) : String :=
@@ -60,3 +62,27 @@ lean_exe «float-array-gemm-bench» where
 
 lean_exe «float-array-sin-bench» where
   root := `NumLeanPerf.FloatArraySin.Bench
+
+lean_exe «float-array-inner-product-rank1-bench» where
+  root := `NumLeanPerf.FloatArrayInnerProductRank1.Bench
+
+lean_exe «float-array-inner-product-rank2-bench» where
+  root := `NumLeanPerf.FloatArrayInnerProductRank2.Bench
+
+lean_exe «float-array-inner-product-rank3-bench» where
+  root := `NumLeanPerf.FloatArrayInnerProductRank3.Bench
+
+lean_exe «float-array-inner-product-rank4-bench» where
+  root := `NumLeanPerf.FloatArrayInnerProductRank4.Bench
+
+lean_exe «float-array-stats-rank1-bench» where
+  root := `NumLeanPerf.FloatArrayStatsRank1.Bench
+
+lean_exe «float-array-stats-rank2-bench» where
+  root := `NumLeanPerf.FloatArrayStatsRank2.Bench
+
+lean_exe «float-array-stats-rank3-bench» where
+  root := `NumLeanPerf.FloatArrayStatsRank3.Bench
+
+lean_exe «float-array-stats-rank4-bench» where
+  root := `NumLeanPerf.FloatArrayStatsRank4.Bench
