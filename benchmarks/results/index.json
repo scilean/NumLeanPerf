@@ -2,6 +2,32 @@
   "schemaVersion": 1,
   "runs": [
     {
+      "runId": "2026-06-18T053027Z",
+      "createdAt": "2026-06-18T05:30:27Z",
+      "file": "2026-06-18T053027Z-all.json",
+      "benchmarks": [
+        "float-array-add",
+        "float-array-axpy",
+        "float-array-dot",
+        "float-array-gemm",
+        "float-array-gemv",
+        "float-array-ger",
+        "float-array-inner-product-rank1",
+        "float-array-inner-product-rank2",
+        "float-array-inner-product-rank3",
+        "float-array-inner-product-rank4",
+        "float-array-nrm2",
+        "float-array-sin",
+        "float-array-stats-rank1",
+        "float-array-stats-rank2",
+        "float-array-stats-rank3",
+        "float-array-stats-rank4",
+        "float-array-sum",
+        "float-array-swap"
+      ],
+      "schemaVersion": 1
+    },
+    {
       "runId": "2026-06-08T193120Z",
       "createdAt": "2026-06-08T19:31:20Z",
       "file": "2026-06-08T193120Z-all.json",
