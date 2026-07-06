@@ -1,7 +1,8 @@
 import NumLean.Data.HTuple.RangeIterator
+import NumLean.Data.Tensor.Shape
 import NumLean.Meta.ForAll
 
-open NumLean TensorIndex Meta.ForAll
+open NumLean Tensor Meta.ForAll
 
 structure FloatArrayStatsRank3.Stats where
   sum : Float
@@ -83,7 +84,7 @@ def floatArrayStatsRank3.for_all (n : Nat) (xs : FloatArray) : Float := Id.run d
 
 set_option backward.do.legacy false in
 def floatArrayStatsRank3.uint64_for_all (n : Nat) (xs : FloatArray) : Float := Id.run do
-  let shape : TIndex UInt64 _ := h(UInt64.ofNat n, UInt64.ofNat n, UInt64.ofNat n)
+  let shape : HTuple UInt64 _ := h(UInt64.ofNat n, UInt64.ofNat n, UInt64.ofNat n)
   let h(n64, _, _) := shape
   let mut sum := 0.0
   let mut norm2 := 0.0

@@ -68,6 +68,33 @@ function benchmarkName(id) {
     .join(" ");
 }
 
+function benchmarkTags(benchmark) {
+  return Array.isArray(benchmark?.tags) && benchmark.tags.length ? benchmark.tags : ["untagged"];
+}
+
+function appendGroupedBenchmarkOptions(benchmarks) {
+  benchmarkSelect.innerHTML = "";
+  const groups = new Map();
+  for (const benchmark of benchmarks) {
+    for (const tag of benchmarkTags(benchmark)) {
+      if (!groups.has(tag)) groups.set(tag, []);
+      groups.get(tag).push(benchmark);
+    }
+  }
+
+  for (const [tag, entries] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+    const optgroup = window.document.createElement("optgroup");
+    optgroup.label = tag;
+    for (const benchmark of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const option = window.document.createElement("option");
+      option.value = benchmark.id;
+      option.textContent = benchmark.name;
+      optgroup.appendChild(option);
+    }
+    benchmarkSelect.appendChild(optgroup);
+  }
+}
+
 function readUrlState() {
   const params = new URLSearchParams(window.location.search);
   return {
@@ -417,28 +444,28 @@ function updateEnvironment(document) {
 }
 
 function updateBenchmarkOptionsFromDocument(document) {
-  benchmarkSelect.innerHTML = "";
-  for (const benchmark of document.benchmarks) {
-    const option = window.document.createElement("option");
-    option.value = benchmark.id;
-    option.textContent = benchmark.name;
-    benchmarkSelect.appendChild(option);
-  }
+  appendGroupedBenchmarkOptions(document.benchmarks || []);
 }
 
 function updateBenchmarkOptionsFromIndex() {
-  benchmarkSelect.innerHTML = "";
-  const seen = new Set();
+  const benchmarks = [];
+  const byId = new Map();
   for (const run of state.index.runs || []) {
     for (const benchmarkId of run.benchmarks || []) {
-      if (seen.has(benchmarkId)) continue;
-      seen.add(benchmarkId);
-      const option = window.document.createElement("option");
-      option.value = benchmarkId;
-      option.textContent = benchmarkName(benchmarkId);
-      benchmarkSelect.appendChild(option);
+      if (!byId.has(benchmarkId)) {
+        const benchmark = {
+          id: benchmarkId,
+          name: benchmarkName(benchmarkId),
+          tags: run.benchmarkTags?.[benchmarkId] || [],
+        };
+        byId.set(benchmarkId, benchmark);
+        benchmarks.push(benchmark);
+      } else if (!byId.get(benchmarkId).tags.length && run.benchmarkTags?.[benchmarkId]?.length) {
+        byId.get(benchmarkId).tags = run.benchmarkTags[benchmarkId];
+      }
     }
   }
+  appendGroupedBenchmarkOptions(benchmarks);
 }
 
 function updateRunOptionsForBenchmark(benchmarkId) {

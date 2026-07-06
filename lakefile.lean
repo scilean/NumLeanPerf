@@ -86,3 +86,18 @@ lean_exe «float-array-stats-rank3-bench» where
 
 lean_exe «float-array-stats-rank4-bench» where
   root := `NumLeanPerf.FloatArrayStatsRank4.Bench
+
+lean_exe «tensor-float64-add-bench» where
+  root := `NumLeanPerf.TensorFloat64Add.Bench
+
+lean_exe «tensor-float64-sub-bench» where
+  root := `NumLeanPerf.TensorFloat64Sub.Bench
+
+lean_exe «tensor-float64-mul-bench» where
+  root := `NumLeanPerf.TensorFloat64Mul.Bench
+
+lean_exe «tensor-float64-dot-bench» where
+  root := `NumLeanPerf.TensorFloat64Dot.Bench
+
+lean_exe «tensor-float64-mat-vec-bench» where
+  root := `NumLeanPerf.TensorFloat64MatVec.Bench

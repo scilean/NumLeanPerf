@@ -212,7 +212,8 @@ def load_metadata(benchmarks, selected):
     for bench_id in selected:
         bench = benchmarks[bench_id]
         exe = ROOT / ".lake" / "build" / "bin" / bench["leanExe"]
-        metadata = json.loads(run([str(exe), "--metadata"]))
+        metadata = json.loads(run(["lake", "env", str(exe), "--metadata"]))
+        metadata["tags"] = metadata.get("tags") or []
         metadata["leanExe"] = bench["leanExe"]
         metadata["benchFile"] = bench["benchFile"]
         benchmarks[bench_id] = metadata
@@ -220,6 +221,10 @@ def load_metadata(benchmarks, selected):
 
 def executable_for(bench, impl):
     return ROOT / ".lake" / "build" / "bin" / bench["leanExe"]
+
+
+def executable_command(exe, *args):
+    return ["lake", "env", str(exe), *args]
 
 
 def parse_timings(stdout, expected_count, batch_size):
@@ -275,7 +280,7 @@ def run_benchmarks(benchmarks, selected, explicit_sizes, default_sizes, samples,
             batch_size = batch_size_for(size, exponent)
             for impl in bench["implementations"]:
                 exe = executable_for(bench, impl)
-                stdout = run([str(exe), impl["id"], str(size), str(samples), str(warmups), str(batch_size)])
+                stdout = run(executable_command(exe, impl["id"], str(size), str(samples), str(warmups), str(batch_size)))
                 timings = parse_timings(stdout, samples, batch_size)
                 summary = summarize(timings)
                 results.append(
@@ -350,6 +355,7 @@ def main():
                 "name": bench["name"],
                 "description": bench["description"],
                 "inputAxes": bench["inputAxes"],
+                "tags": bench.get("tags") or [],
             }
         )
 
@@ -375,6 +381,7 @@ def main():
             "createdAt": created_at,
             "file": file_name,
             "benchmarks": selected,
+            "benchmarkTags": {bench_id: benchmarks[bench_id].get("tags") or [] for bench_id in selected},
             "schemaVersion": 1,
         }
     )

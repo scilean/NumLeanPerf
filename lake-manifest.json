@@ -5,7 +5,7 @@
    "type": "git",
    "subDir": null,
    "scope": "lecopivo",
-   "rev": "fb508f4999418a5859509c95e22971b437a95517",
+   "rev": "2869337ef8b0b3797481214f8695d0165e234705",
    "name": "NumLean",
    "manifestFile": "lake-manifest.json",
    "inputRev": null,

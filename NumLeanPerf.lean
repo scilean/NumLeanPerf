@@ -20,3 +20,4 @@ import NumLeanPerf.FloatArrayStatsRank1.Implementations
 import NumLeanPerf.FloatArrayStatsRank2.Implementations
 import NumLeanPerf.FloatArrayStatsRank3.Implementations
 import NumLeanPerf.FloatArrayStatsRank4.Implementations
+import NumLeanPerf.TensorBasicOps.Implementations

@@ -2,6 +2,72 @@
   "schemaVersion": 1,
   "runs": [
     {
+      "runId": "2026-07-06T102619Z",
+      "createdAt": "2026-07-06T10:26:19Z",
+      "file": "2026-07-06T102619Z-all.json",
+      "benchmarks": [
+        "float-array-add",
+        "float-array-axpy",
+        "float-array-dot",
+        "float-array-gemm",
+        "float-array-gemv",
+        "float-array-ger",
+        "float-array-inner-product-rank1",
+        "float-array-inner-product-rank2",
+        "float-array-inner-product-rank3",
+        "float-array-inner-product-rank4",
+        "float-array-nrm2",
+        "float-array-sin",
+        "float-array-stats-rank1",
+        "float-array-stats-rank2",
+        "float-array-stats-rank3",
+        "float-array-stats-rank4",
+        "float-array-sum",
+        "float-array-swap",
+        "tensor-float64-add",
+        "tensor-float64-dot",
+        "tensor-float64-mat-vec",
+        "tensor-float64-mul",
+        "tensor-float64-sub"
+      ],
+      "benchmarkTags": {
+        "float-array-add": [],
+        "float-array-axpy": [],
+        "float-array-dot": [],
+        "float-array-gemm": [],
+        "float-array-gemv": [],
+        "float-array-ger": [],
+        "float-array-inner-product-rank1": [],
+        "float-array-inner-product-rank2": [],
+        "float-array-inner-product-rank3": [],
+        "float-array-inner-product-rank4": [],
+        "float-array-nrm2": [],
+        "float-array-sin": [],
+        "float-array-stats-rank1": [],
+        "float-array-stats-rank2": [],
+        "float-array-stats-rank3": [],
+        "float-array-stats-rank4": [],
+        "float-array-sum": [],
+        "float-array-swap": [],
+        "tensor-float64-add": [
+          "tensor_basic_ops"
+        ],
+        "tensor-float64-dot": [
+          "tensor_basic_ops"
+        ],
+        "tensor-float64-mat-vec": [
+          "tensor_basic_ops"
+        ],
+        "tensor-float64-mul": [
+          "tensor_basic_ops"
+        ],
+        "tensor-float64-sub": [
+          "tensor_basic_ops"
+        ]
+      },
+      "schemaVersion": 1
+    },
+    {
       "runId": "2026-06-18T053027Z",
       "createdAt": "2026-06-18T05:30:27Z",
       "file": "2026-06-18T053027Z-all.json",

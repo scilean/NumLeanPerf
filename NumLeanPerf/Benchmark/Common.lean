@@ -59,12 +59,17 @@ def renderImplementationMetadata {α : Type} (impl : BenchmarkImplementation α)
   "\"symbol\":" ++ jsonString impl.symbol ++
   "}"
 
-def renderBenchmarkMetadata {α : Type} (id name description : String) (impls : List (BenchmarkImplementation α)) (sizes : List Nat := []) (batchSizeExponent : Nat := 1) : String :=
+def renderJsonStringArray (xs : List String) : String :=
+  "[" ++ String.intercalate "," (xs.map jsonString) ++ "]"
+
+def renderBenchmarkMetadata {α : Type} (id name description : String) (impls : List (BenchmarkImplementation α)) (sizes : List Nat := []) (batchSizeExponent : Nat := 1) (tags : List String := []) : String :=
   let implementations := String.intercalate "," (impls.map renderImplementationMetadata)
   let sizesField := if sizes.isEmpty then ""
                     else ",\"sizes\":[" ++ String.intercalate "," (sizes.map toString) ++ "]"
   let exponentField := if batchSizeExponent == 1 then ""
                        else ",\"batchSizeExponent\":" ++ toString batchSizeExponent
+  let tagsField := if tags.isEmpty then ""
+                   else ",\"tags\":" ++ renderJsonStringArray tags
   "{" ++
   "\"id\":" ++ jsonString id ++ "," ++
   "\"name\":" ++ jsonString name ++ "," ++
@@ -73,6 +78,7 @@ def renderBenchmarkMetadata {α : Type} (id name description : String) (impls : 
   "\"implementations\":[" ++ implementations ++ "]" ++
   sizesField ++
   exponentField ++
+  tagsField ++
   "}"
 
 def runBatch (batchSize startIndex : Nat) (runOnce : Nat → IO Float) : IO Float := do
