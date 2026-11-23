@@ -1,1 +1,26 @@
-{"schemaVersion": 2, "runs": []}
+{
+ "schemaVersion": 2,
+ "runs": [
+  {
+   "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-11-23T123129Z.json",
+   "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
+   "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1280P",
+    "logicalCores": 20,
+    "memoryBytes": 33339658240,
+    "os": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
+    "gpu": "Intel(R) OpenCL Graphics / Intel(R) Iris(R) Xe Graphics"
+   },
+   "createdAt": "2026-11-23T12:31:29Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
+  }
+ ]
+}
