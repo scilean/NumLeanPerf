@@ -54,6 +54,7 @@ def hostUnavailable (impl : String) (prec : Prec) : Option String :=
     if prec == .f32 then some "FloatArray is Float64 only" else none
   | "c-naive" => none
   | "openblas" => if Ffi.available 1 == 1 then none else some "built without OpenBLAS (libopenblas not found)"
+  | "cublas" => if Ffi.available 2 == 1 then none else some "built without cuBLAS (no CUDA toolkit found)"
   | _ => some "not a host tier"
 
 /-- A case ready to run: the call, and the read that synchronises and yields a checksum. -/
@@ -99,5 +100,18 @@ def hostCase (impl : String) (k : Kernel) (l : Layout) (prec : Prec) (n : Nat) :
     let call : ByteArray → ByteArray := fun c =>
       Ffi.run32 be k.code l.code prec.code n.toUSize g.batch.toUSize a b c
     return { step := cr.modify call, sync := do return checksum32 (← cr.get) }
+
+/-- The cuBLAS tier: data is uploaded once in `cublasPrepare`; `step` queues one call, `sync` waits and reads back. -/
+def cublasCase (k : Kernel) (l : Layout) (prec : Prec) (n : Nat) : IO Case := do
+  let g := Geo.mk' k l n
+  let (la, lb, lc) := g.lengths k
+  let st ← match prec with
+    | .f64 => Ffi.cublasPrepare64 k.code l.code prec.code n.toUSize g.batch.toUSize (mkF64 la 1) (mkF64 lb 2) (mkF64 lc 3)
+    | .f32 => Ffi.cublasPrepare32 k.code l.code prec.code n.toUSize g.batch.toUSize (mkF32 la 1) (mkF32 lb 2) (mkF32 lc 3)
+  if st != 0 then throw (IO.userError s!"cublasPrepare failed with status {st}")
+  return { step := do
+             let s ← Ffi.cublasStep
+             if s != 0 then throw (IO.userError s!"cublas step failed with status {s}"),
+           sync := Ffi.cublasSync }
 
 end NumLeanPerf.Blas

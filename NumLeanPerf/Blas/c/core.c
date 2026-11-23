@@ -214,7 +214,7 @@ int blasperf_cublas_sync(double* checksum) {
     CK(cudaDeviceSynchronize());
     size_t es = S.prec == 0 ? 4 : 8, idx[3] = {0, S.nc / 2, S.nc - 1};
     double s = 0;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < (S.nc == 1 ? 1 : 3); i++) {
         double v;
         if (S.prec == 0) { float x; CK(cudaMemcpy(&x, (char*)S.c + idx[i] * es, es, cudaMemcpyDeviceToHost)); v = x; }
         else { double x; CK(cudaMemcpy(&x, (char*)S.c + idx[i] * es, es, cudaMemcpyDeviceToHost)); v = x; }

@@ -119,7 +119,11 @@ def hostImpls : List Impl :=
     { id := "openblas", name := "OpenBLAS", language := "lib", tier := "openblas"
       description := "cblas_{s,d}axpy/dot/gemv/ger/gemm from the system OpenBLAS, one thread."
       sources := [], unavailable := host "openblas"
-      make := hostCase "openblas" } ]
+      make := hostCase "openblas" },
+    { id := "cublas", name := "cuBLAS", language := "lib", tier := "cublas"
+      description := "cublas{S,D}axpy/dot/gemv/ger/gemm from cuBLAS, data resident on the GPU."
+      sources := [], unavailable := host "cublas"
+      make := fun k l p n => cublasCase k l p n } ]
 
 /-- The `environment` object of `--list`; `opencl` is a JSON object or `null`. -/
 def environmentJson (opencl : String) : String :=

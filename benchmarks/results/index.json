@@ -21,6 +21,27 @@
     "gemv",
     "ger"
    ]
+  },
+  {
+   "file": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti/2026-11-23T134700Z.json",
+   "machineId": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti",
+   "machine": {
+    "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "logicalCores": 32,
+    "memoryBytes": 98649444352,
+    "os": "Linux-7.0.0-43-generic-x86_64-with-glibc2.39",
+    "gpu": "NVIDIA CUDA / NVIDIA GeForce RTX 5070 Ti"
+   },
+   "createdAt": "2026-11-23T13:47:00Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
   }
  ]
 }
