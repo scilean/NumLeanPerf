@@ -2,20 +2,74 @@ import Lake
 open Lake DSL System
 
 package «NumLeanPerf» where
-  version := v!"0.1.0"
-  moreLeancArgs := #["-march=native"]
+  version := v!"0.2.0"
+  leanOptions := #[⟨`backward.do.legacy, false⟩]
+  -- NumLean's generic code specialised here calls `fma` (as in NumLeanOpenCL)
+  moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
-require "lecopivo" / NumLean from git "https://github.com/lecopivo/NumLean"
+require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "kernel-port"
 
-lean_lib «NumLeanPerf»
+/-! ## Optional native libraries
+
+OpenBLAS (`-lopenblas`, no headers needed: the C backend declares its own prototypes) and cuBLAS (`CUDA_HOME`,
+default `/usr/local/cuda`, with `include/cublas_v2.h`) are detected when the lakefile is read. Force with
+`NUMLEANPERF_OPENBLAS=0|1`, `NUMLEANPERF_CUBLAS=0|1`. -/
+
+unsafe def probeUnsafe (cmd : String) (args : Array String) : Bool :=
+  match unsafeIO (do
+    let out ← IO.Process.output { cmd, args }
+    return out.exitCode == 0) with
+  | .ok b => b
+  | .error _ => false
+
+@[implemented_by probeUnsafe] opaque probe (cmd : String) (args : Array String) : Bool
+
+unsafe def envUnsafe (name : String) : Option String := unsafeBaseIO (IO.getEnv name)
+@[implemented_by envUnsafe] opaque env? (name : String) : Option String
+
+def force (name : String) (auto : Bool) : Bool :=
+  match env? name with
+  | some "0" => false
+  | some "1" => true
+  | _ => auto
+
+unsafe def captureUnsafe (cmd : String) (args : Array String) : String :=
+  match unsafeIO (do
+    let out ← IO.Process.output { cmd, args }
+    return out.stdout.trimAscii.toString) with
+  | .ok s => s
+  | .error _ => ""
+
+@[implemented_by captureUnsafe] opaque capture (cmd : String) (args : Array String) : String
+
+/-- Full path of the OpenBLAS shared library (Lean's bundled linker does not search the system directories). -/
+def openblasPath : String :=
+  capture "sh" #["-c", "ldconfig -p | grep 'libopenblas.so ' | head -1 | sed 's/.*=> //'"]
+
+def hasOpenBLAS : Bool :=
+  force "NUMLEANPERF_OPENBLAS" (openblasPath != "")
+
+def cudaHome : String := (env? "CUDA_HOME").getD "/usr/local/cuda"
+
+def hasCuBLAS : Bool :=
+  force "NUMLEANPERF_CUBLAS" (probe "sh" #["-c", s!"test -f {cudaHome}/include/cublas_v2.h && ldconfig -p | grep -q libcublas.so || test -f {cudaHome}/lib64/libcublas.so"])
+
+def cDefines : Array String :=
+  (if hasOpenBLAS then #["-DHAVE_OPENBLAS"] else #[]) ++
+  (if hasCuBLAS then #["-DHAVE_CUBLAS", "-I", s!"{cudaHome}/include"] else #[])
+
+def blasLinkArgs : Array String :=
+  (if hasOpenBLAS then #[openblasPath, s!"-Wl,-rpath,{(System.FilePath.mk openblasPath).parent.getD "/usr/lib"}"] else #[]) ++
+  (if hasCuBLAS then #[s!"-L{cudaHome}/lib64", s!"-Wl,-rpath,{cudaHome}/lib64", "-lcublas", "-lcudart"] else #[])
 
 def sanitizeObjectName (path : FilePath) : String :=
-  path.toString.map fun c =>
-    if c.isAlphanum then c else '_'
+  path.toString.map fun c => if c.isAlphanum then c else '_'
 
-def isCSource (path : FilePath) : Bool :=
-  path.extension == some "c"
+def isCSource (path : FilePath) : Bool := path.extension == some "c"
 
+/-- Every `.c` file under `NumLeanPerf/`: the naive C, the OpenBLAS and cuBLAS shims, FloatArray helpers.
+Compiled `-O3 -march=native -ffp-contract=off`: the C is "the same program" as the Lean one, so no fused
+multiply-add and no fast-math. -/
 extern_lib leanffi pkg := do
   let srcJob ← inputDir (pkg.dir / "NumLeanPerf") true isCSource
   srcJob.bindM fun srcs => do
@@ -25,79 +79,28 @@ extern_lib leanffi pkg := do
       let objFile := pkg.buildDir / "c" / s!"{sanitizeObjectName src}.o"
       let lean ← getLeanInstall
       let objJob ← buildO objFile srcFileJob
-        #["-I", lean.includeDir.toString, "-I", pkg.dir.toString]
-        #["-O3", "-march=native"]
+        (#["-I", lean.includeDir.toString, "-I", pkg.dir.toString] ++ cDefines)
+        #["-O3", "-march=native", "-ffp-contract=off", "-fPIC"]
       objJobs := objJobs.push objJob
     buildStaticLib (pkg.staticLibDir / nameToStaticLib "leanffi") objJobs
 
-lean_exe «numleanperf» where
-  root := `Main
+/-- Native libraries of the OpenCL backend and of NumLean, built in `.lake/packages`. -/
+def depLinkArgs : Array String :=
+  let opencl := (__dir__ / ".lake" / "packages" / "NumLeanOpenCL" / ".lake" / "build" / "lib").toString
+  let numlean := (__dir__ / ".lake" / "packages" / "NumLean" / ".lake" / "build" / "lib").toString
+  #[s!"-L{opencl}", "-lNumLeanOpenCLNative", s!"-Wl,-rpath,{opencl}",
+    s!"-L{numlean}", "-lNumLeanNative", s!"-Wl,-rpath,{numlean}"]
 
-lean_exe «float-array-sum-bench» where
-  root := `NumLeanPerf.FloatArraySum.Bench
+@[default_target]
+lean_lib «NumLeanPerf» where
+  globs := #[.andSubmodules `NumLeanPerf]
 
-lean_exe «float-array-add-bench» where
-  root := `NumLeanPerf.FloatArrayAdd.Bench
+/-- The benchmark executable: `blasbench --list`, `blasbench run <kernel> <layout> <prec> <impl> <n> <samples> <min-ms>`. -/
+lean_exe blasbench where
+  root := `NumLeanPerf.Blas.Main
+  moreLinkArgs := depLinkArgs ++ blasLinkArgs
 
-lean_exe «float-array-axpy-bench» where
-  root := `NumLeanPerf.FloatArrayAxpy.Bench
-
-lean_exe «float-array-dot-bench» where
-  root := `NumLeanPerf.FloatArrayDot.Bench
-
-lean_exe «float-array-swap-bench» where
-  root := `NumLeanPerf.FloatArraySwap.Bench
-
-lean_exe «float-array-nrm2-bench» where
-  root := `NumLeanPerf.FloatArrayNrm2.Bench
-
-lean_exe «float-array-gemv-bench» where
-  root := `NumLeanPerf.FloatArrayGemv.Bench
-
-lean_exe «float-array-ger-bench» where
-  root := `NumLeanPerf.FloatArrayGer.Bench
-
-lean_exe «float-array-gemm-bench» where
-  root := `NumLeanPerf.FloatArrayGemm.Bench
-
-lean_exe «float-array-sin-bench» where
-  root := `NumLeanPerf.FloatArraySin.Bench
-
-lean_exe «float-array-inner-product-rank1-bench» where
-  root := `NumLeanPerf.FloatArrayInnerProductRank1.Bench
-
-lean_exe «float-array-inner-product-rank2-bench» where
-  root := `NumLeanPerf.FloatArrayInnerProductRank2.Bench
-
-lean_exe «float-array-inner-product-rank3-bench» where
-  root := `NumLeanPerf.FloatArrayInnerProductRank3.Bench
-
-lean_exe «float-array-inner-product-rank4-bench» where
-  root := `NumLeanPerf.FloatArrayInnerProductRank4.Bench
-
-lean_exe «float-array-stats-rank1-bench» where
-  root := `NumLeanPerf.FloatArrayStatsRank1.Bench
-
-lean_exe «float-array-stats-rank2-bench» where
-  root := `NumLeanPerf.FloatArrayStatsRank2.Bench
-
-lean_exe «float-array-stats-rank3-bench» where
-  root := `NumLeanPerf.FloatArrayStatsRank3.Bench
-
-lean_exe «float-array-stats-rank4-bench» where
-  root := `NumLeanPerf.FloatArrayStatsRank4.Bench
-
-lean_exe «tensor-float64-add-bench» where
-  root := `NumLeanPerf.TensorFloat64Add.Bench
-
-lean_exe «tensor-float64-sub-bench» where
-  root := `NumLeanPerf.TensorFloat64Sub.Bench
-
-lean_exe «tensor-float64-mul-bench» where
-  root := `NumLeanPerf.TensorFloat64Mul.Bench
-
-lean_exe «tensor-float64-dot-bench» where
-  root := `NumLeanPerf.TensorFloat64Dot.Bench
-
-lean_exe «tensor-float64-mat-vec-bench» where
-  root := `NumLeanPerf.TensorFloat64MatVec.Bench
+/-- The host tiers only (no NumLean, no OpenCL): quick to build, for developing the Lean/C tiers. -/
+lean_exe blasbenchHost where
+  root := `NumLeanPerf.Blas.MainHost
+  moreLinkArgs := blasLinkArgs

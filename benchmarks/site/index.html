@@ -1,99 +1,58 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>NumLeanPerf Benchmarks</title>
-    <link rel="stylesheet" href="styles.css">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-  </head>
-  <body>
-    <header>
-      <div>
-        <p class="eyebrow">NumLeanPerf</p>
-        <h1>Benchmark Results</h1>
-      </div>
-      <div class="controls">
-        <label>
-          Benchmark
-          <select id="benchmarkSelect"></select>
-        </label>
-        <label>
-          Date
-          <select id="runSelect"></select>
-        </label>
-        <label class="filePicker">
-          Load JSON
-          <input id="fileInput" type="file" accept="application/json,.json">
-        </label>
-      </div>
-    </header>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NumLean BLAS Benchmarks</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <div>
+      <p class="eyebrow">NumLeanPerf</p>
+      <h1>BLAS kernels across implementations</h1>
+      <p class="sub">Native Lean, optimized Lean, naive C, NumLean CPU, NumLeanOpenCL, OpenBLAS, cuBLAS.</p>
+    </div>
+    <button id="themeBtn" type="button" aria-label="Toggle theme">Theme</button>
+  </header>
 
-    <p id="benchmarkDescription" class="benchmarkDescription"></p>
+  <section class="controls" aria-label="View selection">
+    <label>Machine <select id="machineSel"></select></label>
+    <label>Run <select id="runSel"></select></label>
+    <label>Kernel <select id="kernelSel"></select></label>
+    <label>Layout <select id="layoutSel"></select></label>
+    <label>Precision <select id="precSel"></select></label>
+    <label>Metric <select id="metricSel">
+      <option value="time">Time per call</option>
+      <option value="gflops">GFLOP/s</option>
+      <option value="speedup">Speedup vs baseline</option>
+    </select></label>
+    <label id="baseLabel">Baseline <select id="baseSel"></select></label>
+  </section>
 
-    <main>
-      <section class="chartCard">
-        <div class="sectionHeader">
-          <h2>Mean Time</h2>
-          <div class="chartControls">
-            <span id="baselineStatus" class="muted">Absolute time</span>
-            <label>
-              Baseline
-              <select id="baselineSelect"></select>
-            </label>
-            <button id="clearBaselineButton" type="button" hidden>Clear baseline</button>
-            <label class="checkboxLabel">
-              <input id="errorBarsToggle" type="checkbox" checked>
-              Error bars
-            </label>
-          </div>
-        </div>
-        <div class="chartWrap">
-          <canvas id="chart"></canvas>
-        </div>
-      </section>
+  <div id="badges"></div>
+  <p id="kernelDesc" class="muted"></p>
 
-      <aside class="detailsCard">
-        <h2 id="implementationTitle">Hover an implementation</h2>
-        <p id="implementationMeta" class="muted">Code and timing details appear here.</p>
-        <pre><code id="implementationCode"></code></pre>
-      </aside>
+  <main>
+    <section class="card" id="chartCard">
+      <div id="chartWrap"><svg id="chart" role="img" aria-label="Benchmark chart"></svg><div id="tip" role="status" hidden></div></div>
+      <div id="legend" class="legend" role="group" aria-label="Implementations"></div>
+      <p id="notes" class="muted"></p>
+    </section>
 
-      <section class="tableCard">
-        <div class="sectionHeader">
-          <div class="sectionTitleGroup">
-            <h2>Measurements</h2>
-            <label>
-              Size
-              <select id="sizeSelect"></select>
-            </label>
-          </div>
-        </div>
-        <div class="tableWrap">
-          <table>
-            <thead>
-              <tr>
-                <th><button type="button" data-sort="implementation">Implementation</button></th>
-                <th><button type="button" data-sort="arraySize">Size</button></th>
-                <th><button type="button" data-sort="mean">Mean</button></th>
-                <th><button type="button" data-sort="stddev">Stddev</button></th>
-                <th><button type="button" data-sort="min">Min</button></th>
-                <th><button type="button" data-sort="max">Max</button></th>
-                <th><button type="button" data-sort="samples">Samples</button></th>
-                <th><button type="button" data-sort="batchSize">Batch</button></th>
-              </tr>
-            </thead>
-            <tbody id="resultsBody"></tbody>
-          </table>
-        </div>
-      </section>
+    <section class="card">
+      <h2>Numbers</h2>
+      <div class="tableWrap"><table id="table"></table></div>
+    </section>
 
-      <section class="environmentCard">
-        <h2>Environment</h2>
-        <dl id="environmentList"></dl>
-      </section>
-    </main>
-
-    <script src="app.js"></script>
-  </body>
+    <section class="card">
+      <h2>Source</h2>
+      <p class="muted">Source is shown only for the Lean and C tiers; NumLean, OpenBLAS and cuBLAS rows are library calls.</p>
+      <label>Implementation <select id="codeSel"></select></label>
+      <p id="codeMeta" class="muted"></p>
+      <pre><code id="code"></code></pre>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
 </html>

@@ -1,587 +1,356 @@
-const indexUrl = "../results/index.json";
-const state = {
-  index: null,
-  documents: new Map(),
-  currentDocument: null,
-  chart: null,
-  tableSort: { key: "mean", direction: "asc" },
-  pendingSize: null,
-  baselineImplementationId: null,
-};
+"use strict";
+/* NumLeanPerf BLAS result viewer. No dependencies. The pure data functions are exported for node tests. */
 
-const runSelect = document.querySelector("#runSelect");
-const benchmarkSelect = document.querySelector("#benchmarkSelect");
-const sizeSelect = document.querySelector("#sizeSelect");
-const errorBarsToggle = document.querySelector("#errorBarsToggle");
-const baselineStatus = document.querySelector("#baselineStatus");
-const baselineSelect = document.querySelector("#baselineSelect");
-const clearBaselineButton = document.querySelector("#clearBaselineButton");
-const fileInput = document.querySelector("#fileInput");
-const benchmarkDescription = document.querySelector("#benchmarkDescription");
-const implementationTitle = document.querySelector("#implementationTitle");
-const implementationMeta = document.querySelector("#implementationMeta");
-const implementationCode = document.querySelector("#implementationCode");
-const resultsBody = document.querySelector("#resultsBody");
-const environmentList = document.querySelector("#environmentList");
+const IMPLS = [
+  { id: "lean-native", color: "--s-lean-native", marker: "circle", dash: "" },
+  { id: "lean-fast", color: "--s-lean-fast", marker: "square", dash: "6 3" },
+  { id: "c-naive", color: "--s-c-naive", marker: "triangle", dash: "" },
+  { id: "numlean-cpu", color: "--s-numlean-cpu", marker: "diamond", dash: "" },
+  { id: "numlean-opencl", color: "--s-numlean-opencl", marker: "cross", dash: "" },
+  { id: "openblas", color: "--s-openblas", marker: "circle", dash: "2 3" },
+  { id: "cublas", color: "--s-cublas", marker: "square", dash: "" },
+];
+const IMPL_INFO = Object.fromEntries(IMPLS.map((i) => [i.id, i]));
 
-async function loadJson(url, opts = {}) {
-  const response = await fetch(url, opts);
-  if (!response.ok) {
-    throw new Error(`Failed to load ${url}: ${response.status}`);
+/* ---------- pure helpers ---------- */
+
+/** Points per implementation for one view: {impl: [{n, median, min, mean, stddev, samples, gflops}]} sorted by n. */
+function seriesFor(doc, kernel, layout, prec) {
+  const out = {};
+  for (const r of doc.results) {
+    if (r.kernel !== kernel || r.layout !== layout || r.prec !== prec) continue;
+    (out[r.impl] = out[r.impl] || []).push(r);
   }
-  return response.json();
+  for (const k of Object.keys(out)) out[k].sort((a, b) => a.n - b.n);
+  return out;
 }
 
-function formatSeconds(value) {
-  if (!Number.isFinite(value)) return "";
-  if (value < 1e-6) return `${(value * 1e9).toFixed(2)} ns`;
-  if (value < 1e-3) return `${(value * 1e6).toFixed(2)} us`;
-  if (value < 1) return `${(value * 1e3).toFixed(2)} ms`;
-  return `${value.toFixed(3)} s`;
+function skippedFor(doc, kernel, layout, prec) {
+  const out = {};
+  for (const s of doc.skipped || []) {
+    if (s.kernel !== kernel || s.layout !== layout || s.prec !== prec) continue;
+    (out[s.impl] = out[s.impl] || {})[s.n] = s.reason;
+  }
+  return out;
 }
 
-function color(index) {
-  const colors = ["#83d4ff", "#f7c873", "#9be282", "#f28fb3", "#b49cff", "#67e8d4", "#ff9f7a"];
-  return colors[index % colors.length];
+function metricValue(metric, p, baseByN) {
+  if (metric === "time") return p.median;
+  if (metric === "gflops") return p.gflops;
+  const b = baseByN && baseByN.get(p.n);
+  return b ? b / p.median : null; // speedup vs baseline
 }
 
-function implementationsFor(document, benchmarkId) {
-  return document.implementations.filter((impl) => impl.benchmarkId === benchmarkId);
+function viewsOf(doc) {
+  const set = new Set(doc.results.map((r) => `${r.kernel}|${r.layout}|${r.prec}`));
+  return [...set].map((s) => s.split("|"));
 }
 
-function resultsFor(document, benchmarkId) {
-  return document.results.filter((result) => result.benchmarkId === benchmarkId);
+function defaultBaseline(series) {
+  for (const id of ["openblas", "c-naive"]) if (series[id] && series[id].length) return id;
+  return Object.keys(series)[0] || null;
 }
 
-function availableSizes(document, benchmarkId) {
-  return [...new Set(resultsFor(document, benchmarkId).map((result) => result.inputs.arraySize))].sort((a, b) => a - b);
+function fmtTime(s) {
+  if (s >= 1) return s.toPrecision(3) + " s";
+  if (s >= 1e-3) return (s * 1e3).toPrecision(3) + " ms";
+  if (s >= 1e-6) return (s * 1e6).toPrecision(3) + " µs";
+  return (s * 1e9).toPrecision(3) + " ns";
+}
+function fmtNum(x) {
+  if (x >= 1000) return x.toFixed(0);
+  if (x >= 100) return x.toFixed(1);
+  if (x >= 1) return x.toPrecision(3);
+  return x.toPrecision(2);
+}
+function fmtMetric(metric, v) {
+  if (v == null || !isFinite(v)) return "–";
+  return metric === "time" ? fmtTime(v) : metric === "gflops" ? fmtNum(v) + " GFLOP/s" : fmtNum(v) + "×";
+}
+function fmtSize(n) {
+  if (n >= 1e6 && n % 1e5 === 0) return n / 1e6 + "M";
+  if (n >= 1e3 && n % 1e3 === 0) return n / 1e3 + "k";
+  return String(n);
+}
+/** Log ticks: powers of 10 (and 2, 5 when few decades). */
+function logTicks(lo, hi) {
+  const ticks = [];
+  const e0 = Math.floor(Math.log10(lo)), e1 = Math.ceil(Math.log10(hi));
+  const dense = e1 - e0 <= 3;
+  for (let e = e0; e <= e1; e++) for (const m of dense ? [1, 2, 5] : [1]) {
+    const v = m * 10 ** e;
+    if (v >= lo * 0.999 && v <= hi * 1.001) ticks.push(v);
+  }
+  return ticks;
 }
 
-function implementationById(document) {
-  return new Map(document.implementations.map((impl) => [impl.id, impl]));
+if (typeof module !== "undefined") {
+  module.exports = { seriesFor, skippedFor, metricValue, viewsOf, defaultBaseline, fmtTime, fmtMetric, logTicks, IMPLS };
 }
 
-function benchmarkName(id) {
-  return id
-    .split("-")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
+/* ---------- application ---------- */
+if (typeof document !== "undefined") (function () {
+  const $ = (id) => document.getElementById(id);
+  const params = new URLSearchParams(location.search);
+  const RESULTS = params.get("results") || "../results";
+  const state = { index: null, doc: null, hidden: new Set(), sel: {} };
+  const docCache = new Map();
+  const SVGNS = "http://www.w3.org/2000/svg";
 
-function benchmarkTags(benchmark) {
-  return Array.isArray(benchmark?.tags) && benchmark.tags.length ? benchmark.tags : ["untagged"];
-}
-
-function appendGroupedBenchmarkOptions(benchmarks) {
-  benchmarkSelect.innerHTML = "";
-  const groups = new Map();
-  for (const benchmark of benchmarks) {
-    for (const tag of benchmarkTags(benchmark)) {
-      if (!groups.has(tag)) groups.set(tag, []);
-      groups.get(tag).push(benchmark);
+  function el(tag, attrs, parent) {
+    const e = document.createElementNS(SVGNS, tag);
+    for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+    if (parent) parent.appendChild(e);
+    return e;
+  }
+  function cssVar(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+  function fill(sel, options, value) {
+    sel.innerHTML = "";
+    for (const [v, label] of options) {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = label; sel.appendChild(o);
     }
+    if (options.some(([v]) => v === value)) sel.value = value;
   }
 
-  for (const [tag, entries] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b))) {
-    const optgroup = window.document.createElement("optgroup");
-    optgroup.label = tag;
-    for (const benchmark of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      const option = window.document.createElement("option");
-      option.value = benchmark.id;
-      option.textContent = benchmark.name;
-      optgroup.appendChild(option);
+  /* hash <-> state */
+  function readHash() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    state.sel = Object.fromEntries(h.entries());
+  }
+  function writeHash() {
+    const h = new URLSearchParams();
+    for (const [k, v] of Object.entries(state.sel)) if (v) h.set(k, v);
+    history.replaceState(null, "", "#" + h.toString());
+  }
+
+  async function loadDoc(file) {
+    if (!docCache.has(file)) docCache.set(file, fetch(`${RESULTS}/${file}`).then((r) => { if (!r.ok) throw new Error(file); return r.json(); }));
+    return docCache.get(file);
+  }
+
+  function machines() {
+    const m = new Map();
+    for (const r of state.index.runs) {
+      if (!m.has(r.machineId)) m.set(r.machineId, []);
+      m.get(r.machineId).push(r);
     }
-    benchmarkSelect.appendChild(optgroup);
+    return m;
   }
-}
 
-function readUrlState() {
-  const params = new URLSearchParams(window.location.search);
-  return {
-    benchmark: params.get("benchmark"),
-    run: params.get("run"),
-    size: params.get("size"),
-    sort: params.get("sort"),
-    dir: params.get("dir"),
-    errors: params.get("errors"),
-    baseline: params.get("baseline"),
-  };
-}
+  async function refresh(changed) {
+    const ms = machines();
+    const machineId = ms.has(state.sel.m) ? state.sel.m : [...ms.keys()][0];
+    state.sel.m = machineId;
+    const runs = ms.get(machineId);
+    let run = runs.find((r) => r.file === state.sel.r);
+    if (!run || changed === "m") run = runs[0];
+    state.sel.r = run.file;
+    fill($("machineSel"), [...ms.keys()].map((k) => [k, `${ms.get(k)[0].machine.cpu}${ms.get(k)[0].machine.gpu ? " + " + ms.get(k)[0].machine.gpu : ""}`]), machineId);
+    fill($("runSel"), runs.map((r) => [r.file, r.createdAt + (r.tuned ? "" : " (untuned)")]), run.file);
+    state.doc = await loadDoc(run.file);
+    const doc = state.doc;
 
-function selectedRunEntry() {
-  return (state.index?.runs || []).find((run) => run.file === runSelect.value) || null;
-}
+    const views = viewsOf(doc);
+    const kernels = Object.keys(doc.kernels).filter((k) => views.some((v) => v[0] === k));
+    const kernel = kernels.includes(state.sel.k) ? state.sel.k : kernels[0];
+    state.sel.k = kernel;
+    fill($("kernelSel"), kernels.map((k) => [k, doc.kernels[k].name]), kernel);
+    const layouts = [...new Set(views.filter((v) => v[0] === kernel).map((v) => v[1]))];
+    const layout = layouts.includes(state.sel.l) ? state.sel.l : layouts[0];
+    state.sel.l = layout;
+    fill($("layoutSel"), layouts.map((l) => [l, l]), layout);
+    const precs = [...new Set(views.filter((v) => v[0] === kernel && v[1] === layout).map((v) => v[2]))];
+    const prec = precs.includes(state.sel.p) ? state.sel.p : precs.includes("f64") ? "f64" : precs[0];
+    state.sel.p = prec;
+    fill($("precSel"), precs.map((p) => [p, p === "f32" ? "Float32" : "Float64"]), prec);
+    const metric = ["time", "gflops", "speedup"].includes(state.sel.metric) ? state.sel.metric : "time";
+    state.sel.metric = metric;
+    $("metricSel").value = metric;
 
-function updateUrl() {
-  if (!state.index || !benchmarkSelect.value || !runSelect.value) return;
-  const params = new URLSearchParams();
-  const run = selectedRunEntry();
-  params.set("benchmark", benchmarkSelect.value);
-  params.set("run", run?.runId || runSelect.value);
-  if (sizeSelect.value) params.set("size", sizeSelect.value);
-  params.set("sort", state.tableSort.key);
-  params.set("dir", state.tableSort.direction);
-  params.set("errors", errorBarsToggle.checked ? "1" : "0");
-  if (state.baselineImplementationId) params.set("baseline", state.baselineImplementationId);
-  const next = `${window.location.pathname}?${params.toString()}`;
-  window.history.replaceState(null, "", next);
-}
+    const series = seriesFor(doc, kernel, layout, prec);
+    const ids = Object.keys(series);
+    const base = ids.includes(state.sel.base) ? state.sel.base : defaultBaseline(series);
+    state.sel.base = base;
+    fill($("baseSel"), ids.map((i) => [i, doc.implementations[i]?.name || i]), base);
+    $("baseLabel").style.display = metric === "speedup" ? "" : "none";
+    writeHash();
+    render(series, skippedFor(doc, kernel, layout, prec));
+  }
 
-const errorBarsPlugin = {
-  id: "numleanperfErrorBars",
-  afterDatasetsDraw(chart) {
-    if (!errorBarsToggle.checked) return;
-    const yScale = chart.scales.y;
-    const capWidth = 8;
-    const ctx = chart.ctx;
-    chart.data.datasets.forEach((dataset, datasetIndex) => {
-      const meta = chart.getDatasetMeta(datasetIndex);
-      if (meta.hidden) return;
-      ctx.save();
-      ctx.strokeStyle = dataset.borderColor;
-      ctx.globalAlpha = 0.65;
-      ctx.lineWidth = 1;
-      dataset.data.forEach((point, pointIndex) => {
-        const result = point.result;
-        if (!result || !Number.isFinite(result.stddev) || result.stddev <= 0) return;
-        const element = meta.data[pointIndex];
-        if (!element) return;
-        const low = Math.max(point.yLow ?? result.mean - result.stddev, yScale.min || 0);
-        const high = point.yHigh ?? result.mean + result.stddev;
-        if (high <= 0) return;
-        const x = element.x;
-        const yLow = yScale.getPixelForValue(low);
-        const yHigh = yScale.getPixelForValue(high);
-        ctx.beginPath();
-        ctx.moveTo(x, yHigh);
-        ctx.lineTo(x, yLow);
-        ctx.moveTo(x - capWidth / 2, yHigh);
-        ctx.lineTo(x + capWidth / 2, yHigh);
-        ctx.moveTo(x - capWidth / 2, yLow);
-        ctx.lineTo(x + capWidth / 2, yLow);
-        ctx.stroke();
-      });
-      ctx.restore();
+  function render(series, skipped) {
+    const doc = state.doc, { k: kernel, l: layout, p: prec, metric, base } = state.sel;
+    const kd = doc.kernels[kernel];
+    const batch = kd.batch ? ` Batch of ${kd.batch} matrices per call.` : "";
+    $("kernelDesc").textContent = `${kd.description} Work: ${kd.flopsFormula} flops.${batch} Times are medians of ${doc.results[0]?.samples.length ?? "?"} samples.`;
+
+    const badges = $("badges"); badges.innerHTML = "";
+    const add = (text, cls) => { const s = document.createElement("span"); s.className = "badge " + (cls || ""); s.textContent = text; badges.appendChild(s); };
+    if (doc.tuning.status !== "tuned") add("UNTUNED: autotuner was not run; do not compare or submit", "warn");
+    else add(`tuned (${doc.tuning.seconds ?? "?"} s)`);
+    const m = doc.machine;
+    add(`${m.cpu}, ${m.logicalCores} threads`);
+    if (m.opencl?.device) add(`OpenCL: ${m.opencl.device}${m.opencl.fp64 ? "" : " (no fp64)"}`);
+    if (m.openblas) add(m.openblas + ", 1 thread");
+    if (m.cublas) add(m.cublas);
+    add(`Lean: ${doc.environment.lean || "?"}`);
+    if (doc.environment.gitDirty) add("dirty tree");
+
+    // legend
+    const legend = $("legend"); legend.innerHTML = "";
+    for (const info of IMPLS) {
+      const impl = doc.implementations[info.id];
+      const has = !!(series[info.id] && series[info.id].length);
+      const lab = document.createElement("label");
+      lab.className = has ? "" : "off";
+      const cb = document.createElement("input"); cb.type = "checkbox"; cb.disabled = !has;
+      cb.checked = has && !state.hidden.has(info.id);
+      cb.addEventListener("change", () => { cb.checked ? state.hidden.delete(info.id) : state.hidden.add(info.id); render(series, skipped); });
+      const sw = document.createElementNS(SVGNS, "svg"); sw.setAttribute("class", "sw"); sw.setAttribute("viewBox", "0 0 22 10");
+      el("line", { x1: 0, x2: 22, y1: 5, y2: 5, stroke: `var(${info.color})`, "stroke-width": 2, "stroke-dasharray": info.dash, opacity: has ? 1 : 0.35 }, sw);
+      const t = document.createElement("span");
+      let why = "";
+      if (!has) why = !impl ? " (not in this run)" : !impl.available ? ` (unavailable: ${impl.reason || "?"})` : !impl.precisions.includes(prec) ? ` (no ${prec})` : " (no data for this view)";
+      t.textContent = (impl?.name || info.id) + why;
+      lab.append(cb, sw, t); legend.appendChild(lab);
+    }
+
+    const visible = IMPLS.filter((i) => series[i.id]?.length && !state.hidden.has(i.id));
+    const baseByN = new Map((series[base] || []).map((p) => [p.n, p.median]));
+    drawChart(visible, series, metric, baseByN);
+
+    // notes about skipped sizes
+    const notes = [];
+    for (const [id, bySize] of Object.entries(skipped)) {
+      const ns = Object.keys(bySize).map(Number).sort((a, b) => a - b);
+      if (!ns.length) continue;
+      const reason = bySize[ns[0]];
+      if (reason === "unavailable") continue;
+      notes.push(`${doc.implementations[id]?.name || id}: skipped n ≥ ${fmtSize(ns[0])} (${reason})`);
+    }
+    $("notes").textContent = notes.join(" · ");
+
+    drawTable(series, skipped, metric, baseByN);
+    drawCode(kernel);
+  }
+
+  function drawChart(visible, series, metric, baseByN) {
+    const svg = $("chart"); svg.innerHTML = "";
+    const W = 900, H = Math.min(520, Math.max(380, 900 * 0.5)), L = 70, R = 24, T = 14, B = 48;
+    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+    const pts = visible.flatMap((i) => series[i.id].map((p) => ({ id: i.id, p, v: metricValue(metric, p, baseByN) })).filter((q) => q.v > 0));
+    if (!pts.length) { const t = el("text", { x: W / 2, y: H / 2, "text-anchor": "middle", fill: cssVar("--muted") }, svg); t.textContent = "No series selected"; return; }
+    const xs = pts.map((q) => q.p.n), ys = pts.map((q) => q.v);
+    let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    if (x0 === x1) { x0 /= 2; x1 *= 2; }
+    if (y0 === y1) { y0 /= 2; y1 *= 2; }
+    const ly0 = Math.log10(y0) - 0.15, ly1 = Math.log10(y1) + 0.15, lx0 = Math.log10(x0), lx1 = Math.log10(x1);
+    const X = (n) => L + ((Math.log10(n) - lx0) / (lx1 - lx0)) * (W - L - R - 70);
+    const Y = (v) => H - B - ((Math.log10(v) - ly0) / (ly1 - ly0)) * (H - T - B);
+    const gx = el("g", { class: "grid" }, svg), ax = el("g", { class: "axis" }, svg);
+    for (const t of logTicks(10 ** ly0, 10 ** ly1)) {
+      el("line", { x1: L, x2: W - R - 70, y1: Y(t), y2: Y(t) }, gx);
+      const tx = el("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, ax); tx.textContent = metric === "time" ? fmtTime(t) : fmtNum(t) + (metric === "speedup" ? "×" : "");
+    }
+    const sizes = [...new Set(xs)].sort((a, b) => a - b);
+    for (const n of sizes) {
+      el("line", { x1: X(n), x2: X(n), y1: T, y2: H - B }, gx);
+      const tx = el("text", { x: X(n), y: H - B + 16, "text-anchor": "middle" }, ax); tx.textContent = fmtSize(n);
+    }
+    const xl = el("text", { x: (L + W - R - 70) / 2, y: H - 8, "text-anchor": "middle" }, ax);
+    xl.textContent = `size n${state.doc.kernels[state.sel.k].layouts ? "" : ""} (log)`;
+    const yl = el("text", { transform: `translate(14 ${(T + H - B) / 2}) rotate(-90)`, "text-anchor": "middle" }, ax);
+    yl.textContent = metric === "time" ? "time per call (log)" : metric === "gflops" ? "GFLOP/s (log)" : `speedup vs ${state.doc.implementations[state.sel.base]?.name || state.sel.base} (log)`;
+    if (metric === "speedup") el("line", { x1: L, x2: W - R - 70, y1: Y(1), y2: Y(1), stroke: cssVar("--muted"), "stroke-dasharray": "3 3" }, svg);
+
+    const direct = visible.length <= 4;
+    for (const info of visible) {
+      const color = `var(${info.color})`;
+      const q = pts.filter((z) => z.id === info.id);
+      if (!q.length) continue;
+      el("polyline", { points: q.map((z) => `${X(z.p.n)},${Y(z.v)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": info.dash, "stroke-linejoin": "round" }, svg);
+      for (const z of q) drawMarker(svg, info.marker, X(z.p.n), Y(z.v), color);
+      if (direct) { const last = q[q.length - 1]; const t = el("text", { x: X(last.p.n) + 9, y: Y(last.v) + 4, fill: cssVar("--text"), "font-size": 11 }, svg); t.textContent = state.doc.implementations[info.id]?.name || info.id; }
+    }
+    // hover layer
+    const cross = el("line", { y1: T, y2: H - B, stroke: cssVar("--muted"), "stroke-width": 1, visibility: "hidden" }, svg);
+    const hit = el("rect", { x: L, y: T, width: W - L - R - 70 + 30, height: H - T - B, fill: "transparent" }, svg);
+    const tip = $("tip");
+    hit.addEventListener("pointermove", (ev) => {
+      const r = svg.getBoundingClientRect(), scale = W / r.width;
+      const px = (ev.clientX - r.left) * scale;
+      const n = sizes.reduce((a, b) => (Math.abs(X(a) - px) < Math.abs(X(b) - px) ? a : b));
+      cross.setAttribute("x1", X(n)); cross.setAttribute("x2", X(n)); cross.setAttribute("visibility", "visible");
+      const rows = pts.filter((z) => z.p.n === n).sort((a, b) => (metric === "time" ? a.v - b.v : b.v - a.v));
+      tip.innerHTML = `<b>n = ${n.toLocaleString()}</b>` + rows.map((z) => {
+        const sd = z.p.mean ? ` ± ${(100 * z.p.stddev / z.p.mean).toFixed(1)}%` : "";
+        return `<div class="row"><span><span class="sw" style="background:var(${IMPL_INFO[z.id].color})"></span>${state.doc.implementations[z.id]?.name || z.id}</span><span>${fmtMetric(metric, z.v)}${metric === "time" ? sd : ""}</span></div>`;
+      }).join("") + `<div class="muted">median of ${rows[0]?.p.samples.length ?? "?"} samples${metric === "time" ? ", ± stddev/mean" : ""}</div>`;
+      tip.hidden = false;
+      const wrap = $("chartWrap").getBoundingClientRect();
+      let left = ev.clientX - wrap.left + 14;
+      if (left + tip.offsetWidth > wrap.width) left = ev.clientX - wrap.left - tip.offsetWidth - 14;
+      tip.style.left = Math.max(0, left) + "px"; tip.style.top = Math.max(0, ev.clientY - wrap.top - 20) + "px";
     });
-  },
-};
-
-function updateImplementationPanel(document, implId, result) {
-  const impl = implementationById(document).get(implId);
-  if (!impl) return;
-  implementationTitle.textContent = impl.name;
-  const timing = result
-    ? `n=${result.inputs.arraySize}, mean=${formatSeconds(result.mean)}, stddev=${formatSeconds(result.stddev)}, samples=${result.samples}, batch=${result.batchSize || 1}`
-    : `${impl.language}, ${impl.sourceFile}`;
-  implementationMeta.textContent = `${impl.id} | ${timing}`;
-  implementationCode.textContent = impl.code || "Source code was not embedded in this result file.";
-}
-
-function resultKey(result) {
-  return String(result.inputs.arraySize);
-}
-
-function baselineBySize(allResults) {
-  const baselineId = state.baselineImplementationId;
-  if (!baselineId) return new Map();
-  return new Map(
-    allResults
-      .filter((result) => result.implementationId === baselineId && result.mean > 0)
-      .map((result) => [resultKey(result), result])
-  );
-}
-
-function isRelativeMode() {
-  return Boolean(state.baselineImplementationId);
-}
-
-function formatMultiple(value) {
-  if (!Number.isFinite(value)) return "";
-  return `${value.toFixed(value < 10 ? 2 : 1)}x`;
-}
-
-function setBaseline(implId) {
-  state.baselineImplementationId = implId || null;
-  renderCurrent();
-}
-
-function updateBaselineStatus(document) {
-  const impl = state.baselineImplementationId ? implementationById(document).get(state.baselineImplementationId) : null;
-  baselineStatus.textContent = impl ? `Baseline: ${impl.name}` : "Absolute time";
-  baselineSelect.value = impl?.id || "";
-  clearBaselineButton.hidden = !impl;
-}
-
-function updateBaselineOptions(document, benchmarkId) {
-  const current = state.baselineImplementationId;
-  baselineSelect.innerHTML = "";
-
-  const none = window.document.createElement("option");
-  none.value = "";
-  none.textContent = "Select baseline";
-  baselineSelect.appendChild(none);
-
-  for (const impl of implementationsFor(document, benchmarkId)) {
-    const option = window.document.createElement("option");
-    option.value = impl.id;
-    option.textContent = impl.name;
-    baselineSelect.appendChild(option);
+    hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); });
   }
 
-  baselineSelect.value = current || "";
-}
-
-function updateChart(document, benchmarkId) {
-  const canvas = window.document.querySelector("#chart");
-  const impls = implementationsFor(document, benchmarkId);
-  const allResults = resultsFor(document, benchmarkId);
-  const baselineResults = baselineBySize(allResults);
-  const relativeMode = isRelativeMode();
-  const grouped = new Map(impls.map((impl) => [impl.id, []]));
-  for (const result of allResults) {
-    grouped.get(result.implementationId)?.push(result);
+  function drawMarker(svg, kind, x, y, color) {
+    const s = 4.5, a = { fill: color, stroke: cssVar("--panel"), "stroke-width": 1.5 };
+    if (kind === "circle") el("circle", { cx: x, cy: y, r: s, ...a }, svg);
+    else if (kind === "square") el("rect", { x: x - s, y: y - s, width: 2 * s, height: 2 * s, ...a }, svg);
+    else if (kind === "triangle") el("polygon", { points: `${x},${y - s - 1} ${x + s + 1},${y + s} ${x - s - 1},${y + s}`, ...a }, svg);
+    else if (kind === "diamond") el("polygon", { points: `${x},${y - s - 1} ${x + s + 1},${y} ${x},${y + s + 1} ${x - s - 1},${y}`, ...a }, svg);
+    else el("path", { d: `M${x - s},${y} H${x + s} M${x},${y - s} V${y + s}`, stroke: color, "stroke-width": 3, fill: "none" }, svg);
   }
 
-  const datasets = impls.map((impl, index) => {
-    const data = (grouped.get(impl.id) || [])
-      .slice()
-      .sort((a, b) => a.inputs.arraySize - b.inputs.arraySize)
-      .map((result) => {
-        const baseline = baselineResults.get(resultKey(result));
-        const y = baseline ? result.mean / baseline.mean : result.mean;
-        const stddev = baseline ? result.stddev / baseline.mean : result.stddev;
-        return {
-          x: result.inputs.arraySize,
-          y,
-          yLow: Math.max(y - stddev, 0),
-          yHigh: y + stddev,
-          result,
-          baseline,
-        };
-      })
-      .filter((point) => Number.isFinite(point.y) && point.y > 0);
-    return {
-      label: state.baselineImplementationId === impl.id ? `${impl.name} (baseline)` : impl.name,
-      implementationId: impl.id,
-      hidden: false,
-      data,
-      borderColor: color(index),
-      backgroundColor: color(index),
-      tension: 0.18,
-    };
-  });
-  const yScaleType = relativeMode ? "linear" : (allResults.some((result) => result.mean <= 0) ? "linear" : "logarithmic");
-
-  if (state.chart) {
-    state.chart.destroy();
-  }
-
-  state.chart = new Chart(canvas, {
-    type: "line",
-    data: { datasets },
-    plugins: [errorBarsPlugin],
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: false,
-      animations: false,
-      transitions: {
-        active: { animation: { duration: 0 } },
-        resize: { animation: { duration: 0 } },
-        show: { animation: { duration: 0 } },
-        hide: { animation: { duration: 0 } },
-      },
-      parsing: false,
-      interaction: { mode: "nearest", intersect: false },
-      scales: {
-        x: {
-          type: "logarithmic",
-          title: { display: true, text: "Array size" },
-          grid: { color: "#30384a" },
-          ticks: { color: "#99a4b8" },
-        },
-        y: {
-          type: yScaleType,
-          title: { display: true, text: relativeMode ? "Relative time vs baseline" : "Mean time" },
-          grid: { color: "#30384a" },
-          ticks: { color: "#99a4b8", callback: (value) => relativeMode ? formatMultiple(Number(value)) : formatSeconds(Number(value)) },
-        },
-      },
-      plugins: {
-        legend: {
-          labels: { color: "#edf1f7" },
-          onHover: (_event, item) => updateImplementationPanel(document, impls[item.datasetIndex].id),
-        },
-        tooltip: {
-          callbacks: {
-            label: (context) => {
-              const point = context.raw;
-              if (relativeMode) {
-                return `${context.dataset.label}: ${formatMultiple(point.y)} (${formatSeconds(point.result.mean)})`;
-              }
-              return `${context.dataset.label}: ${formatSeconds(point.y)}`;
-            },
-          },
-        },
-      },
-      onHover: (_event, elements) => {
-        if (!elements.length) return;
-        const element = elements[0];
-        const dataset = datasets[element.datasetIndex];
-        const point = dataset.data[element.index];
-        const impl = impls[element.datasetIndex];
-        updateImplementationPanel(document, impl.id, point.result);
-      },
-    },
-  });
-  requestAnimationFrame(() => state.chart?.resize());
-}
-
-function updateSizeOptions(document, benchmarkId) {
-  const previous = Number(sizeSelect.value);
-  const pending = state.pendingSize === null ? null : Number(state.pendingSize);
-  const sizes = availableSizes(document, benchmarkId);
-  sizeSelect.innerHTML = "";
-  for (const size of sizes) {
-    const option = window.document.createElement("option");
-    option.value = String(size);
-    option.textContent = String(size);
-    sizeSelect.appendChild(option);
-  }
-  if (pending !== null && sizes.includes(pending)) {
-    sizeSelect.value = String(pending);
-    state.pendingSize = null;
-  } else if (sizes.includes(previous)) {
-    sizeSelect.value = String(previous);
-  } else if (sizes.length > 0) {
-    sizeSelect.value = String(sizes[sizes.length - 1]);
-  }
-}
-
-function valueForSort(result, impl, key) {
-  if (key === "implementation") return impl?.name || result.implementationId;
-  if (key === "arraySize") return result.inputs.arraySize;
-  return result[key];
-}
-
-function updateSortHeaders() {
-  for (const button of window.document.querySelectorAll("[data-sort]")) {
-    const key = button.dataset.sort;
-    const active = key === state.tableSort.key;
-    button.classList.toggle("activeSort", active);
-    const label = button.textContent.replace(/ [↑↓]$/, "");
-    button.textContent = active ? `${label} ${state.tableSort.direction === "asc" ? "↑" : "↓"}` : label;
-  }
-}
-
-function updateTable(document, benchmarkId) {
-  const impls = implementationById(document);
-  const selectedSize = Number(sizeSelect.value);
-  const rows = resultsFor(document, benchmarkId)
-    .filter((result) => result.inputs.arraySize === selectedSize)
-    .slice()
-    .sort((a, b) => {
-      const implA = impls.get(a.implementationId);
-      const implB = impls.get(b.implementationId);
-      const valueA = valueForSort(a, implA, state.tableSort.key);
-      const valueB = valueForSort(b, implB, state.tableSort.key);
-      const direction = state.tableSort.direction === "asc" ? 1 : -1;
-      if (typeof valueA === "string" || typeof valueB === "string") {
-        return direction * String(valueA).localeCompare(String(valueB));
-      }
-      return direction * ((valueA ?? 0) - (valueB ?? 0));
-    });
-  updateSortHeaders();
-  resultsBody.innerHTML = "";
-  for (const result of rows) {
-    const impl = impls.get(result.implementationId);
-    const row = window.document.createElement("tr");
-    row.classList.toggle("baselineRow", result.implementationId === state.baselineImplementationId);
-    row.title = "Click to use this implementation as the relative baseline";
-    row.innerHTML = `
-      <td>${impl?.name || result.implementationId}</td>
-      <td>${result.inputs.arraySize}</td>
-      <td>${formatSeconds(result.mean)}</td>
-      <td>${formatSeconds(result.stddev)}</td>
-      <td>${formatSeconds(result.min)}</td>
-      <td>${formatSeconds(result.max)}</td>
-      <td>${result.samples}</td>
-      <td>${result.batchSize || 1}</td>
-    `;
-    row.addEventListener("mouseenter", () => updateImplementationPanel(document, result.implementationId, result));
-    row.addEventListener("click", () => setBaseline(result.implementationId));
-    resultsBody.appendChild(row);
-  }
-}
-
-function updateEnvironment(document) {
-  environmentList.innerHTML = "";
-  const env = document.environment || {};
-  const entries = [
-    ["Created", document.createdAt],
-    ["OS", env.os],
-    ["Kernel", env.kernel],
-    ["Machine", env.machine],
-    ["CPU", env.cpu],
-    ["Logical cores", env.cpuLogicalCores],
-    ["Memory", env.memory?.text],
-    ["Lean", env.lean],
-    ["Lake", env.lake],
-    ["C compiler", env.cCompiler],
-    ["C flags", env.cFlags],
-    ["Git commit", env.gitCommit],
-    ["Git dirty", String(env.gitDirty)],
-    ["Command", env.command],
-  ];
-  for (const [key, value] of entries) {
-    if (value === undefined || value === null || value === "") continue;
-    const dt = window.document.createElement("dt");
-    const dd = window.document.createElement("dd");
-    dt.textContent = key;
-    dd.textContent = value;
-    environmentList.append(dt, dd);
-  }
-}
-
-function updateBenchmarkOptionsFromDocument(document) {
-  appendGroupedBenchmarkOptions(document.benchmarks || []);
-}
-
-function updateBenchmarkOptionsFromIndex() {
-  const benchmarks = [];
-  const byId = new Map();
-  for (const run of state.index.runs || []) {
-    for (const benchmarkId of run.benchmarks || []) {
-      if (!byId.has(benchmarkId)) {
-        const benchmark = {
-          id: benchmarkId,
-          name: benchmarkName(benchmarkId),
-          tags: run.benchmarkTags?.[benchmarkId] || [],
-        };
-        byId.set(benchmarkId, benchmark);
-        benchmarks.push(benchmark);
-      } else if (!byId.get(benchmarkId).tags.length && run.benchmarkTags?.[benchmarkId]?.length) {
-        byId.get(benchmarkId).tags = run.benchmarkTags[benchmarkId];
+  function drawTable(series, skipped, metric, baseByN) {
+    const t = $("table"); t.innerHTML = "";
+    const sizes = [...new Set(Object.values(series).flat().map((p) => p.n).concat(Object.values(skipped).flatMap((o) => Object.keys(o).map(Number))))].sort((a, b) => a - b);
+    const head = t.createTHead().insertRow();
+    head.insertCell().outerHTML = "<th>implementation</th>";
+    for (const n of sizes) head.insertCell().outerHTML = `<th>${fmtSize(n)}</th>`;
+    const body = t.createTBody();
+    for (const info of IMPLS) {
+      if (!series[info.id]) continue;
+      const row = body.insertRow();
+      row.insertCell().textContent = state.doc.implementations[info.id]?.name || info.id;
+      const byN = new Map(series[info.id].map((p) => [p.n, p]));
+      for (const n of sizes) {
+        const c = row.insertCell(), p = byN.get(n);
+        if (p) { c.textContent = fmtMetric(metric, metricValue(metric, p, baseByN)); c.title = `median ${fmtTime(p.median)}, min ${fmtTime(p.min)}, stddev ${fmtTime(p.stddev)}, ${p.gflops.toPrecision(3)} GFLOP/s`; }
+        else { c.textContent = "skipped"; c.className = "skip"; c.title = skipped[info.id]?.[n] || ""; }
       }
     }
   }
-  appendGroupedBenchmarkOptions(benchmarks);
-}
 
-function updateRunOptionsForBenchmark(benchmarkId) {
-  const previous = runSelect.value;
-  runSelect.innerHTML = "";
-  for (const run of (state.index?.runs || []).filter((r) => (r.benchmarks || []).includes(benchmarkId))) {
-    const option = window.document.createElement("option");
-    option.value = run.file;
-    option.textContent = run.createdAt;
-    runSelect.appendChild(option);
+  function drawCode(kernel) {
+    const impls = Object.entries(state.doc.implementations).filter(([, i]) => i.code && i.code[kernel]);
+    const prev = $("codeSel").value;
+    fill($("codeSel"), impls.map(([id, i]) => [id, i.name]), prev);
+    const id = $("codeSel").value;
+    const c = id && state.doc.implementations[id].code[kernel];
+    $("codeMeta").textContent = c ? `${c.file}${c.symbol ? " : " + c.symbol : ""}` : "No Lean/C source recorded for this kernel.";
+    $("code").textContent = c ? c.text : "";
   }
-  if (previous && [...runSelect.options].some((o) => o.value === previous)) {
-    runSelect.value = previous;
-  }
-}
 
-function renderCurrent() {
-  const document = state.currentDocument;
-  if (!document) return;
-  let benchmarkId = benchmarkSelect.value || document.benchmarks[0]?.id;
-  if (benchmarkId && !document.benchmarks.some((b) => b.id === benchmarkId)) {
-    benchmarkId = document.benchmarks[0]?.id;
-    if (benchmarkId) benchmarkSelect.value = benchmarkId;
+  /* events */
+  for (const [id, key] of [["machineSel", "m"], ["runSel", "r"], ["kernelSel", "k"], ["layoutSel", "l"], ["precSel", "p"], ["metricSel", "metric"], ["baseSel", "base"]]) {
+    $(id).addEventListener("change", () => { state.sel[key] = $(id).value; refresh(key); });
   }
-  if (state.baselineImplementationId && !implementationsFor(document, benchmarkId).some((impl) => impl.id === state.baselineImplementationId)) {
-    state.baselineImplementationId = null;
-  }
-  const benchmark = document.benchmarks.find((b) => b.id === benchmarkId);
-  if (benchmarkDescription) benchmarkDescription.textContent = benchmark?.description || "";
-  updateBaselineOptions(document, benchmarkId);
-  updateChart(document, benchmarkId);
-  updateSizeOptions(document, benchmarkId);
-  updateTable(document, benchmarkId);
-  updateEnvironment(document);
-  updateBaselineStatus(document);
-  const firstImpl = implementationsFor(document, benchmarkId)[0];
-  if (firstImpl) updateImplementationPanel(document, firstImpl.id);
-  updateUrl();
-}
-
-async function loadRun(fileName) {
-  if (!state.documents.has(fileName)) {
-    state.documents.set(fileName, await loadJson(`../results/${fileName}`));
-  }
-  state.currentDocument = state.documents.get(fileName);
-  renderCurrent();
-}
-
-async function initFromIndex() {
-  const urlState = readUrlState();
-  if (urlState.sort) state.tableSort.key = urlState.sort;
-  if (urlState.dir === "asc" || urlState.dir === "desc") state.tableSort.direction = urlState.dir;
-  if (urlState.errors === "0") errorBarsToggle.checked = false;
-  state.baselineImplementationId = urlState.baseline;
-  state.pendingSize = urlState.size;
-
-  state.index = await loadJson(indexUrl, { cache: "no-cache" });
-  updateBenchmarkOptionsFromIndex();
-  if (urlState.benchmark && [...benchmarkSelect.options].some((option) => option.value === urlState.benchmark)) {
-    benchmarkSelect.value = urlState.benchmark;
-  }
-  updateRunOptionsForBenchmark(benchmarkSelect.value);
-  if (urlState.run) {
-    const match = (state.index.runs || []).find((run) =>
-      run.file === urlState.run || run.runId === urlState.run || run.createdAt === urlState.run
-    );
-    if (match && [...runSelect.options].some((option) => option.value === match.file)) {
-      runSelect.value = match.file;
-    }
-  }
-  if (runSelect.value) {
-    await loadRun(runSelect.value);
-  }
-}
-
-runSelect.addEventListener("change", () => loadRun(runSelect.value));
-sizeSelect.addEventListener("change", renderCurrent);
-errorBarsToggle.addEventListener("change", () => {
-  state.chart?.draw();
-  updateUrl();
-});
-baselineSelect.addEventListener("change", () => setBaseline(baselineSelect.value));
-clearBaselineButton.addEventListener("click", () => {
-  state.baselineImplementationId = null;
-  renderCurrent();
-});
-for (const button of window.document.querySelectorAll("[data-sort]")) {
-  button.addEventListener("click", () => {
-    const key = button.dataset.sort;
-    if (state.tableSort.key === key) {
-      state.tableSort.direction = state.tableSort.direction === "asc" ? "desc" : "asc";
-    } else {
-      state.tableSort = { key, direction: key === "implementation" ? "asc" : "asc" };
-    }
-    renderCurrent();
+  $("codeSel").addEventListener("change", () => drawCode(state.sel.k));
+  $("themeBtn").addEventListener("click", () => {
+    const dark = getComputedStyle(document.body).colorScheme === "dark";
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    refresh();
   });
-}
-benchmarkSelect.addEventListener("change", async () => {
-  if (!state.index) { renderCurrent(); return; }
-  updateRunOptionsForBenchmark(benchmarkSelect.value);
-  if (runSelect.value) {
-    await loadRun(runSelect.value);
-  } else {
-    renderCurrent();
-  }
-});
-fileInput.addEventListener("change", async () => {
-  const file = fileInput.files[0];
-  if (!file) return;
-  const text = await file.text();
-  state.currentDocument = JSON.parse(text);
-  updateBenchmarkOptionsFromDocument(state.currentDocument);
-  renderCurrent();
-});
+  window.addEventListener("hashchange", () => { readHash(); refresh(); });
+  window.addEventListener("resize", () => { $("tip").hidden = true; });
 
-initFromIndex().catch((error) => {
-  implementationTitle.textContent = "No indexed results loaded";
-  implementationMeta.textContent = `${error.message}. Run benchmarks/run.py, serve benchmarks/site over HTTP, or use Load JSON.`;
-});
+  readHash();
+  fetch(`${RESULTS}/index.json`).then((r) => r.json()).then((idx) => {
+    state.index = idx;
+    if (!idx.runs.length) { $("kernelDesc").textContent = "No results yet."; return; }
+    return refresh();
+  }).catch((e) => { $("kernelDesc").textContent = "Could not load results: " + e.message; });
+})();

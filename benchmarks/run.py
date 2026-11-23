@@ -1,164 +1,146 @@
 #!/usr/bin/env python3
+"""Run the BLAS benchmark suite (`blasbench`) and write a versioned JSON result.
+
+Tuning comes first: the host and OpenCL autotuners run, then `blasbench` is rebuilt with
+NUMLEAN_TUNING=native so the tuned tables are baked in.  Results measured without tuning are marked
+"untuned" and must not be submitted (see README.md).
+"""
 import argparse
+import hashlib
 import json
 import math
 import os
 import platform
 import re
+import shlex
 import statistics
 import subprocess
+import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-
 ROOT = Path(__file__).resolve().parents[1]
 RESULTS_DIR = ROOT / "benchmarks" / "results"
-BIN_DIR = ROOT / "benchmarks" / "bin"
-CFLAGS = ["-O3", "-march=native"]
-SIZE_PRESETS = {
-    "default": [1000, 10000, 100000, 1000000, 10000000],
-    "large": [1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000],
+SCHEMA_VERSION = 2
+BATCH = 8  # constant batch of gemm-batched
+
+# --- TUNING (fill in / adjust) -------------------------------------------------------------------
+# Autotuner commands, run in order from ROOT before any measurement.  They write
+# ~/.cache/numlean/{host,opencl}/<device>/tuning-v1.txt.  An OpenCL tuner is skipped when the
+# machine has no OpenCL device (blasbench --list reports environment.opencl == null).
+TUNE_COMMANDS = [
+    {"name": "host", "cmd": ["lake", "exe", "numleanTune", "host"], "needs": None},
+    {"name": "opencl", "cmd": ["lake", "exe", "tuneOpenCL"], "needs": "opencl"},
+]
+# After tuning, rebuild so the tables are baked in (they are fixed at build time).
+REBUILD_COMMAND = ["lake", "build", "blasbench"]
+REBUILD_ENV = {"NUMLEAN_TUNING": "native"}
+TUNING_CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "numlean"
+# --------------------------------------------------------------------------------------------------
+
+FLOPS = {
+    "axpy": lambda n: 2 * n,
+    "dot": lambda n: 2 * n,
+    "gemv": lambda n: 2 * n * n,
+    "ger": lambda n: 2 * n * n,
+    "gemm": lambda n: 2 * n ** 3,
+    "gemm-batched": lambda n: 2 * BATCH * n ** 3,
 }
+FLOPS_FORMULA = {
+    "axpy": "2n", "dot": "2n", "gemv": "2n^2", "ger": "2n^2", "gemm": "2n^3",
+    "gemm-batched": f"2*{BATCH}*n^3",
+}
+# exponent of the cost in n, used to predict the next size's time
+COMPLEXITY = {"axpy": 1, "dot": 1, "gemv": 2, "ger": 2, "gemm": 3, "gemm-batched": 3}
 
 
-def load_benchmarks():
-    benchmarks = {}
-    for bench_path in sorted((ROOT / "NumLeanPerf").glob("*/Bench.lean")):
-        module_dir = bench_path.parent.name
-        bench_id = camel_to_kebab(module_dir)
-        benchmarks[bench_id] = {
-            "id": bench_id,
-            "moduleDir": module_dir,
-            "leanExe": f"{bench_id}-bench",
-            "benchFile": str(bench_path.relative_to(ROOT)),
-        }
-    if not benchmarks:
-        raise SystemExit("no benchmarks found under NumLeanPerf/*/Bench.lean")
-    return benchmarks
-
-
-def camel_to_kebab(name):
-    parts = []
-    start = 0
-    for i, ch in enumerate(name):
-        if i > 0 and ch.isupper() and (not name[i - 1].isupper()):
-            parts.append(name[start:i].lower())
-            start = i
-    parts.append(name[start:].lower())
-    return "-".join(parts)
-
-
-def run(cmd, *, check=True):
-    completed = subprocess.run(
-        cmd,
-        cwd=ROOT,
-        check=check,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
-    return completed.stdout.strip()
+def run(cmd, *, check=True, env=None, cwd=ROOT):
+    p = subprocess.run(cmd, cwd=cwd, check=False, text=True, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, env=env)
+    if check and p.returncode != 0:
+        raise RuntimeError(f"{shlex.join(cmd)} failed ({p.returncode}):\n{p.stderr[-2000:]}")
+    return p
 
 
 def run_optional(cmd):
     try:
-        return run(cmd)
+        p = run(cmd, check=False)
+        return p.stdout.strip() if p.returncode == 0 else None
     except Exception:
         return None
 
 
 def first_line(text):
-    if not text:
-        return None
-    return text.splitlines()[0]
+    return text.splitlines()[0] if text else None
+
+
+def bench_command(*args):
+    exe = os.environ.get("BLASBENCH")
+    if exe:
+        return [*shlex.split(exe), *args]
+    return ["lake", "env", str(ROOT / ".lake" / "build" / "bin" / "blasbench"), *args]
 
 
 def cpu_model():
-    cpuinfo = Path("/proc/cpuinfo")
-    if cpuinfo.exists():
-        for line in cpuinfo.read_text(errors="replace").splitlines():
+    p = Path("/proc/cpuinfo")
+    if p.exists():
+        for line in p.read_text(errors="replace").splitlines():
             if line.lower().startswith("model name"):
                 return line.split(":", 1)[1].strip()
-    return platform.processor() or None
+    return platform.processor() or "unknown-cpu"
 
 
-def memory_total():
-    meminfo = Path("/proc/meminfo")
-    if meminfo.exists():
-        for line in meminfo.read_text(errors="replace").splitlines():
+def memory_bytes():
+    p = Path("/proc/meminfo")
+    if p.exists():
+        for line in p.read_text(errors="replace").splitlines():
             if line.startswith("MemTotal:"):
-                parts = line.split()
-                if len(parts) >= 2:
-                    return {"bytes": int(parts[1]) * 1024, "text": line.split(":", 1)[1].strip()}
+                return int(line.split()[1]) * 1024
     return None
 
 
-def environment(command):
-    return {
-        "os": platform.platform(),
-        "kernel": platform.release(),
-        "machine": platform.machine(),
-        "cpu": cpu_model(),
-        "cpuLogicalCores": os.cpu_count(),
-        "memory": memory_total(),
-        "lean": first_line(run_optional(["lean", "--version"])),
-        "lake": first_line(run_optional(["lake", "--version"])),
-        "cCompiler": first_line(run_optional(["cc", "--version"])),
-        "cFlags": " ".join(CFLAGS),
-        "gitCommit": run_optional(["git", "rev-parse", "HEAD"]),
-        "gitDirty": (run_optional(["git", "status", "--porcelain"]) or "") != "",
-        "command": command,
-    }
+def slug(text):
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", text).strip("_")
 
 
+def machine_id(cpu, opencl):
+    mid = slug(cpu)
+    if opencl and opencl.get("device"):
+        mid += "+" + slug(opencl["device"])
+    return mid
+
+
+# ------------------------------------------------------------------ code extraction (kept from v1)
 def source_code(source_file):
-    path = ROOT / source_file
     try:
-        return path.read_text(errors="replace")
+        return (ROOT / source_file).read_text(errors="replace")
     except FileNotFoundError:
         return None
 
 
 def extract_lean_definition(source, symbol):
     lines = source.splitlines()
-    decl = r"(?:partial\s+)?(?:def|opaque)"
-    decl_pattern = re.compile(rf"^{decl}\s+{re.escape(symbol)}(?:\s|\(|:)")
-    any_decl_pattern = re.compile(r"^(?:(?:private|protected|partial)\s+)*(?:def|opaque|structure)\s+")
+    decl = r"(?:partial\s+|private\s+|unsafe\s+|@\[[^\]]*\]\s*)*(?:def|opaque|theorem)"
+    short = symbol.split(".")[-1]
+    decl_pattern = re.compile(rf"^{decl}\s+(?:{re.escape(symbol)}|{re.escape(short)})(?:\s|\(|:|\{{)")
+    any_decl_pattern = re.compile(r"^(?:(?:private|protected|partial|unsafe)\s+)*(?:def|opaque|structure|theorem|instance)\s+")
     attr_pattern = re.compile(r"^@\[")
-    structure_pattern = re.compile(r"^(?:private\s+)?structure\s+")
-
-    decl_start = None
-    for idx, line in enumerate(lines):
-        if decl_pattern.match(line):
-            decl_start = idx
-            break
+    decl_start = next((i for i, l in enumerate(lines) if decl_pattern.match(l)), None)
     if decl_start is None:
-        return source
-
-    # Walk backward past @[ attributes
+        return None
     start = decl_start
     while start > 0 and attr_pattern.match(lines[start - 1]):
         start -= 1
-
-    # Walk backward past an immediately preceding structure block
-    peek = start - 1
-    while peek >= 0 and lines[peek].strip() == "":
-        peek -= 1
-    if peek >= 0 and not re.match(decl, lines[peek]):
-        block_start = peek
-        while block_start > 0:
-            above = lines[block_start - 1]
-            if structure_pattern.match(above):
-                start = block_start - 1
-                break
-            elif re.match(decl, above) or above.strip() == "":
-                break
-            else:
-                block_start -= 1
-
+    # keep a doc comment right above
+    if start > 0 and lines[start - 1].rstrip().endswith("-/"):
+        j = start - 1
+        while j > 0 and not lines[j].lstrip().startswith("/-"):
+            j -= 1
+        start = j
     end = len(lines)
     for idx in range(decl_start + 1, len(lines)):
-        if attr_pattern.match(lines[idx]) or any_decl_pattern.match(lines[idx]):
+        if attr_pattern.match(lines[idx]) or any_decl_pattern.match(lines[idx]) or lines[idx].startswith("/-"):
             end = idx
             break
     return "\n".join(lines[start:end]).rstrip() + "\n"
@@ -166,226 +148,254 @@ def extract_lean_definition(source, symbol):
 
 def extract_c_function(source, symbol):
     lines = source.splitlines()
-    start = None
-    for idx, line in enumerate(lines):
-        if re.search(rf"\b{re.escape(symbol)}\s*\(", line):
-            start = idx
-            break
+    start = next((i for i, l in enumerate(lines) if re.search(rf"\b{re.escape(symbol)}\s*\(", l) and not l.rstrip().endswith(";")), None)
     if start is None:
-        return source
-
-    brace_depth = 0
-    seen_open = False
-    end = len(lines)
+        return None
+    depth, seen, end = 0, False, len(lines)
     for idx in range(start, len(lines)):
-        brace_depth += lines[idx].count("{")
-        if "{" in lines[idx]:
-            seen_open = True
-        brace_depth -= lines[idx].count("}")
-        if seen_open and brace_depth == 0:
+        depth += lines[idx].count("{") - lines[idx].count("}")
+        seen = seen or "{" in lines[idx]
+        if seen and depth == 0:
             end = idx + 1
             break
     return "\n".join(lines[start:end]).rstrip() + "\n"
 
 
 def implementation_code(impl):
-    source = source_code(impl["sourceFile"])
-    if source is None:
-        return None
-    symbol = impl.get("symbol")
-    if not symbol:
-        return source
-    if impl["language"] == "lean":
-        return extract_lean_definition(source, symbol)
-    if impl["language"] == "c":
-        return extract_c_function(source, symbol)
-    return source
+    out = {}
+    for kernel, src in (impl.get("sources") or {}).items():
+        text = source_code(src["file"])
+        if text is None:
+            continue
+        lang = "c" if src["file"].endswith((".c", ".h")) else "lean"
+        sym = src.get("symbol")
+        snippet = None
+        if sym:
+            snippet = extract_c_function(text, sym) if lang == "c" else extract_lean_definition(text, sym)
+        out[kernel] = {"language": lang, "file": src["file"], "symbol": sym, "text": snippet if snippet is not None else text}
+    return out
 
 
-def build_targets(benchmarks, selected):
-    for bench_id in selected:
-        bench = benchmarks[bench_id]
-        run(["lake", "build", bench["leanExe"]])
+# ------------------------------------------------------------------------------------- tuning
+def file_hash(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
-def load_metadata(benchmarks, selected):
-    for bench_id in selected:
-        bench = benchmarks[bench_id]
-        exe = ROOT / ".lake" / "build" / "bin" / bench["leanExe"]
-        metadata = json.loads(run(["lake", "env", str(exe), "--metadata"]))
-        metadata["tags"] = metadata.get("tags") or []
-        metadata["leanExe"] = bench["leanExe"]
-        metadata["benchFile"] = bench["benchFile"]
-        benchmarks[bench_id] = metadata
+def tuning_files(kind):
+    d = TUNING_CACHE / kind
+    out = {}
+    if d.is_dir():
+        for f in sorted(d.glob("*/tuning-v1.txt")):
+            out[f.parent.name] = file_hash(f)
+    return out
 
 
-def executable_for(bench, impl):
-    return ROOT / ".lake" / "build" / "bin" / bench["leanExe"]
+def tune(opencl_present, core):
+    t0 = time.time()
+    for t in TUNE_COMMANDS:
+        if t["needs"] == "opencl" and not opencl_present:
+            print(f"tune {t['name']}: skipped (no OpenCL device)")
+            continue
+        print(f"tune {t['name']}: {shlex.join(t['cmd'])}", flush=True)
+        run(taskset(core) + t["cmd"])
+    env = dict(os.environ, **REBUILD_ENV)
+    print(f"rebuild with {REBUILD_ENV}: {shlex.join(REBUILD_COMMAND)}", flush=True)
+    run(REBUILD_COMMAND, env=env)
+    return time.time() - t0
 
 
-def executable_command(exe, *args):
-    return ["lake", "env", str(exe), *args]
+def taskset(core):
+    return ["taskset", "-c", str(core)] if core is not None else []
 
 
-def parse_timings(stdout, expected_count, batch_size):
-    values = []
-    for line in stdout.splitlines():
-      line = line.strip()
-      if line:
-          values.append(float(line) / 1_000_000_000.0 / batch_size)
-    if len(values) != expected_count:
-        raise RuntimeError(f"expected {expected_count} timing lines, got {len(values)}")
-    return values
-
-
+# ---------------------------------------------------------------------------------- measuring
 def summarize(values):
     return {
+        "median": statistics.median(values),
+        "min": min(values),
         "mean": statistics.fmean(values),
         "stddev": statistics.stdev(values) if len(values) > 1 else 0.0,
-        "min": min(values),
-        "max": max(values),
     }
 
 
-def batch_size_for(size, exponent=1):
-    if size <= 0:
-        return 1
-    return max(1, min(10000, math.ceil(10_000_000 / (size ** exponent))))
+def run_case(kernel, layout, prec, impl, n, samples, min_ms, core, env, timeout):
+    cmd = taskset(core) + bench_command("run", kernel, layout, prec, impl, str(n), str(samples), str(min_ms))
+    p = subprocess.run(cmd, cwd=ROOT, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                       timeout=timeout)
+    if p.returncode == 3:
+        return None, "unavailable", None
+    if p.returncode != 0:
+        return None, f"exit {p.returncode}: {p.stderr.strip()[-300:]}", None
+    vals, checksum = [], None
+    for line in p.stdout.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0] == "sample":
+            vals.append(float(parts[1]) / 1e9)
+        elif len(parts) == 2 and parts[0] == "checksum":
+            checksum = float(parts[1])
+    if len(vals) != samples:
+        return None, f"expected {samples} samples, got {len(vals)}", None
+    return vals, None, checksum
 
 
-def safe_timestamp(value):
-    return re.sub(r"[^0-9A-Za-z-]", "", value.replace(":", ""))
-
-
-def sizes_for_bench(bench, explicit_sizes, default_sizes):
-    if explicit_sizes is not None:
-        return explicit_sizes
-    return bench.get("sizes") or default_sizes
-
-
-def run_benchmarks(benchmarks, selected, explicit_sizes, default_sizes, samples, warmups):
-    results = []
-    implementation_records = []
-
-    for bench_id in selected:
-        bench = benchmarks[bench_id]
-        for impl in bench["implementations"]:
-            impl_record = dict(impl)
-            impl_record["benchmarkId"] = bench_id
-            impl_record["code"] = implementation_code(impl)
-            implementation_records.append(impl_record)
-
-        exponent = bench.get("batchSizeExponent", 1)
-        for size in sizes_for_bench(bench, explicit_sizes, default_sizes):
-            batch_size = batch_size_for(size, exponent)
-            for impl in bench["implementations"]:
-                exe = executable_for(bench, impl)
-                stdout = run(executable_command(exe, impl["id"], str(size), str(samples), str(warmups), str(batch_size)))
-                timings = parse_timings(stdout, samples, batch_size)
-                summary = summarize(timings)
-                results.append(
-                    {
-                        "benchmarkId": bench_id,
-                        "implementationId": impl["id"],
-                        "inputs": {"arraySize": size},
-                        "unit": "seconds",
-                        **summary,
-                        "samples": samples,
-                        "warmups": warmups,
-                        "batchSize": batch_size,
-                        "rawSamples": timings,
-                    }
-                )
-                print(f"{bench_id} {impl['id']} n={size} batch={batch_size} mean={summary['mean']:.6g}s")
-
-    return implementation_records, results
-
-
-def write_index(entry):
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    index_path = RESULTS_DIR / "index.json"
-    if index_path.exists():
-        index = json.loads(index_path.read_text())
-    else:
-        index = {"schemaVersion": 1, "runs": []}
-    index["schemaVersion"] = 1
-    runs = [run for run in index.get("runs", []) if run.get("file") != entry["file"]]
-    runs.append(entry)
-    runs.sort(key=lambda run: run.get("createdAt", ""), reverse=True)
-    index["runs"] = runs
-    index_path.write_text(json.dumps(index, indent=2) + "\n")
+def environment(command):
+    return {
+        "lean": first_line(run_optional(["lean", "--version"])),
+        "lake": first_line(run_optional(["lake", "--version"])),
+        "cc": first_line(run_optional(["cc", "--version"])),
+        "flags": "c-naive: -O3 -march=native -ffp-contract=off; Lean: -mfma -ffp-contract=off",
+        "gitCommit": run_optional(["git", "rev-parse", "HEAD"]),
+        "gitDirty": (run_optional(["git", "status", "--porcelain"]) or "") != "",
+        "command": command,
+        "openblasNumThreads": "1",
+    }
 
 
 def main():
-    benchmarks = load_benchmarks()
-    parser = argparse.ArgumentParser(description="Run NumLeanPerf benchmarks and write versioned JSON results.")
-    parser.add_argument("--benchmark", action="append", choices=sorted(benchmarks), help="Benchmark id to run. Defaults to all.")
-    parser.add_argument("--size-preset", choices=sorted(SIZE_PRESETS), default="default")
-    parser.add_argument("--sizes", nargs="+", type=int, help="Array sizes. Overrides --size-preset.")
-    parser.add_argument("--samples", type=int, default=20)
-    parser.add_argument("--warmups", type=int, default=5)
-    parser.add_argument("--no-build", action="store_true", help="Skip Lean and C builds.")
-    args = parser.parse_args()
+    ap = argparse.ArgumentParser(description="Run the NumLeanPerf BLAS benchmarks.")
+    ap.add_argument("--kernel", action="append")
+    ap.add_argument("--layout", action="append")
+    ap.add_argument("--prec", action="append")
+    ap.add_argument("--impl", action="append")
+    ap.add_argument("--samples", type=int, default=7)
+    ap.add_argument("--min-ms", type=int, default=20)
+    ap.add_argument("--max-call-s", type=float, default=10.0,
+                    help="skip a size (and larger ones) whose predicted time per call exceeds this")
+    ap.add_argument("--quick", action="store_true", help="2 smallest sizes only, 3 samples, 5 ms")
+    ap.add_argument("--no-tune", action="store_true", help="skip the autotuners: the result is marked untuned")
+    ap.add_argument("--no-build", action="store_true")
+    ap.add_argument("--core", type=int, default=None, help="pin to this core with taskset (default: unpinned)")
+    ap.add_argument("--out-dir", type=Path, default=RESULTS_DIR)
+    args = ap.parse_args()
+    if args.quick:
+        args.samples, args.min_ms = 3, 5
 
-    selected = args.benchmark or sorted(benchmarks)
-    explicit_sizes = args.sizes
-    default_sizes = SIZE_PRESETS[args.size_preset]
-    if args.samples <= 0:
-        raise SystemExit("--samples must be positive")
-    if args.warmups < 0:
-        raise SystemExit("--warmups must be non-negative")
-    if explicit_sizes is not None and any(size <= 0 for size in explicit_sizes):
-        raise SystemExit("all sizes must be positive")
-
-    command = " ".join(["benchmarks/run.py", *os.sys.argv[1:]])
+    command = " ".join(["benchmarks/run.py", *sys.argv[1:]])
     if not args.no_build:
-        build_targets(benchmarks, selected)
-    load_metadata(benchmarks, selected)
+        print("lake build blasbench", flush=True)
+        run(["lake", "build", "blasbench"])
+    listing = json.loads(run(bench_command("--list")).stdout)
+    env_info = listing.get("environment", {})
+    opencl = env_info.get("opencl")
 
-    created_at = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
-    run_id = safe_timestamp(created_at)
-    implementation_records, results = run_benchmarks(benchmarks, selected, explicit_sizes, default_sizes, args.samples, args.warmups)
+    tuning = {"status": "untuned"}
+    if args.no_tune:
+        print("WARNING: --no-tune: results are marked UNTUNED and must not be submitted.", file=sys.stderr)
+    else:
+        seconds = tune(opencl is not None, args.core)
+        listing = json.loads(run(bench_command("--list")).stdout)  # re-read: tuning ids may change
+        env_info = listing.get("environment", {})
+        tuning = {"status": "tuned", "seconds": round(seconds, 1),
+                  "host": tuning_files("host"), "opencl": tuning_files("opencl"),
+                  "reported": env_info.get("tuning")}
+    if args.no_tune:
+        tuning["reported"] = env_info.get("tuning")
 
-    benchmark_records = []
-    for bench_id in selected:
-        bench = benchmarks[bench_id]
-        benchmark_records.append(
-            {
-                "id": bench_id,
-                "name": bench["name"],
-                "description": bench["description"],
-                "inputAxes": bench["inputAxes"],
-                "tags": bench.get("tags") or [],
-            }
-        )
-
-    document = {
-        "schemaVersion": 1,
-        "runId": run_id,
-        "createdAt": created_at,
-        "benchmarks": benchmark_records,
-        "environment": environment(command),
-        "implementations": implementation_records,
-        "results": results,
+    run_env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    cpu = cpu_model()
+    machine = {
+        "id": machine_id(cpu, opencl), "cpu": cpu, "logicalCores": os.cpu_count(), "memoryBytes": memory_bytes(),
+        "os": platform.platform(), "kernel": platform.release(), "opencl": opencl,
+        "openblas": env_info.get("openblas"), "cublas": env_info.get("cublas"), "pinnedCore": args.core,
     }
 
-    RESULTS_DIR.mkdir(parents=True, exist_ok=True)
-    stem = "all" if len(selected) > 1 else selected[0]
-    file_name = f"{run_id}-{stem}.json"
-    output_path = RESULTS_DIR / file_name
-    output_path.write_text(json.dumps(document, indent=2) + "\n")
+    impls = {i["id"]: i for i in listing["implementations"]}
+    selected_impls = [i for i in impls.values() if i["available"] and (not args.impl or i["id"] in args.impl)]
+    kernels = [k for k in listing["kernels"] if not args.kernel or k["id"] in args.kernel]
+    results, skipped = [], []
 
-    write_index(
-        {
-            "runId": run_id,
-            "createdAt": created_at,
-            "file": file_name,
-            "benchmarks": selected,
-            "benchmarkTags": {bench_id: benchmarks[bench_id].get("tags") or [] for bench_id in selected},
-            "schemaVersion": 1,
-        }
-    )
-    print(f"wrote {output_path.relative_to(ROOT)}")
+    for k in kernels:
+        flops = FLOPS[k["id"]]
+        sizes = sorted(k["sizes"])
+        if args.quick:
+            sizes = sizes[:2]
+        for layout in k["layouts"]:
+            if args.layout and layout not in args.layout:
+                continue
+            for prec in k["precisions"]:
+                if args.prec and prec not in args.prec:
+                    continue
+                for impl in selected_impls:
+                    if prec not in impl["precisions"]:
+                        continue
+                    last = None  # (n, median)
+                    stop = None
+                    for n in sizes:
+                        if stop:
+                            skipped.append({"kernel": k["id"], "layout": layout, "prec": prec, "impl": impl["id"], "n": n, "reason": stop})
+                            continue
+                        if last:
+                            pred = last[1] * (n / last[0]) ** COMPLEXITY[k["id"]]
+                            if pred > args.max_call_s:
+                                stop = f"too slow: predicted {pred:.1f} s per call > {args.max_call_s} s"
+                                skipped.append({"kernel": k["id"], "layout": layout, "prec": prec, "impl": impl["id"], "n": n, "reason": stop})
+                                continue
+                        label = f"{k['id']} {layout} {prec} {impl['id']} n={n}"
+                        try:
+                            vals, err, checksum = run_case(k["id"], layout, prec, impl["id"], n, args.samples, args.min_ms,
+                                                           args.core, run_env, timeout=max(600, args.max_call_s * args.samples * 20))
+                        except subprocess.TimeoutExpired:
+                            vals, err, checksum = None, "timeout", None
+                        if vals is None:
+                            print(f"{label}: SKIPPED ({err})", flush=True)
+                            skipped.append({"kernel": k["id"], "layout": layout, "prec": prec, "impl": impl["id"], "n": n, "reason": err})
+                            if err != "unavailable":
+                                stop = err
+                            else:
+                                stop = "unavailable"
+                            continue
+                        s = summarize(vals)
+                        fl = flops(n)
+                        results.append({"kernel": k["id"], "layout": layout, "prec": prec, "impl": impl["id"], "n": n,
+                                        "samples": vals, **s, "flops": fl, "gflops": fl / s["median"] / 1e9, "checksum": checksum})
+                        last = (n, s["median"])
+                        print(f"{label}: median {s['median']:.4g}s  {fl / s['median'] / 1e9:.3g} GFLOP/s", flush=True)
+
+    created = datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    run_id = re.sub(r"[^0-9A-Za-z-]", "", created.replace(":", ""))
+    doc = {
+        "schemaVersion": SCHEMA_VERSION, "runId": run_id, "createdAt": created, "machine": machine, "tuning": tuning,
+        "environment": environment(command),
+        "kernels": {k["id"]: {"name": k["name"], "description": k["description"], "layouts": k["layouts"],
+                              "sizes": k["sizes"], "precisions": k["precisions"], "flopsFormula": FLOPS_FORMULA[k["id"]],
+                              **({"batch": BATCH} if k["id"] == "gemm-batched" else {})} for k in kernels},
+        "implementations": {i["id"]: {"name": i["name"], "tier": i["tier"], "language": i["language"],
+                                      "description": i["description"], "available": i["available"], "reason": i.get("reason"),
+                                      "precisions": i["precisions"], "code": implementation_code(i)} for i in impls.values()},
+        "results": results, "skipped": skipped,
+    }
+    out_dir = args.out_dir / machine["id"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out = out_dir / f"{run_id}.json"
+    out.write_text(json.dumps(doc, indent=1) + "\n")
+    if tuning["status"] == "tuned":
+        # keep the tables the run was built with next to it, so the numbers can be reproduced
+        keep = out_dir / "tuning" / run_id
+        for kind in ("host", "opencl"):
+            for f in sorted((TUNING_CACHE / kind).glob("*/tuning-v1.txt")):
+                keep.mkdir(parents=True, exist_ok=True)
+                (keep / f"{kind}-{f.parent.name}.txt").write_bytes(f.read_bytes())
+    write_index(args.out_dir, doc, out)
+    print(f"wrote {out}")
+    if tuning["status"] != "tuned":
+        print("NOTE: untuned results: do not submit.", file=sys.stderr)
+
+
+def write_index(results_dir, doc, out):
+    path = results_dir / "index.json"
+    index = json.loads(path.read_text()) if path.exists() else {"schemaVersion": SCHEMA_VERSION, "runs": []}
+    rel = str(out.relative_to(results_dir))
+    index["schemaVersion"] = SCHEMA_VERSION
+    index["runs"] = [r for r in index["runs"] if r["file"] != rel]
+    index["runs"].append({
+        "file": rel, "machineId": doc["machine"]["id"],
+        "machine": {k: doc["machine"].get(k) for k in ("cpu", "logicalCores", "memoryBytes", "os")}
+                   | {"gpu": (doc["machine"].get("opencl") or {}).get("device")},
+        "createdAt": doc["createdAt"], "tuned": doc["tuning"]["status"] == "tuned",
+        "kernels": sorted(doc["kernels"].keys()),
+    })
+    index["runs"].sort(key=lambda r: r["createdAt"], reverse=True)
+    path.write_text(json.dumps(index, indent=1) + "\n")
 
 
 if __name__ == "__main__":

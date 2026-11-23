@@ -23,15 +23,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
-      - uses: leanprover/lean-action@v1
-        with:
-          build: false
-      - name: Build Lean targets
-        run: lake build
-      - name: Check benchmark runner syntax
-        run: python3 -m py_compile benchmarks/run.py
+      # No `lake build` here: NumLeanOpenCL/NumLean are private git dependencies fetched over SSH, which CI
+      # does not have. The Lean side is built and measured on the contributor's machine (see README.md).
+      - name: Check Python syntax
+        run: python3 -m py_compile benchmarks/run.py benchmarks/check_results.py benchmarks/mock_blasbench.py
       - name: Check website JavaScript syntax
         run: node --check benchmarks/site/app.js
+      - name: Validate result files (submissions must be tuned)
+        run: python3 benchmarks/check_results.py --require-tuned benchmarks/results
 
   deploy-pages:
     if: github.event_name != 'pull_request'
