@@ -86,3 +86,4 @@ lean_obj_res lean_blasperf_cuda_device(lean_obj_arg u) {
     const char* dev = blasperf_cuda_device();
     return lean_mk_string(dev ? dev : "");
 }
+

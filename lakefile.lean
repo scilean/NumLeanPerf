@@ -87,9 +87,7 @@ extern_lib leanffi pkg := do
 /-- Native libraries of the OpenCL backend and of NumLean, built in `.lake/packages`. -/
 def depLinkArgs : Array String :=
   let opencl := (__dir__ / ".lake" / "packages" / "NumLeanOpenCL" / ".lake" / "build" / "lib").toString
-  let numlean := (__dir__ / ".lake" / "packages" / "NumLean" / ".lake" / "build" / "lib").toString
-  #[s!"-L{opencl}", "-lNumLeanOpenCLNative", s!"-Wl,-rpath,{opencl}",
-    s!"-L{numlean}", "-lNumLeanNative", s!"-Wl,-rpath,{numlean}"]
+  #[s!"-L{opencl}", "-lNumLeanOpenCLNative", s!"-Wl,-rpath,{opencl}"]
 
 @[default_target]
 lean_lib «NumLeanPerf» where

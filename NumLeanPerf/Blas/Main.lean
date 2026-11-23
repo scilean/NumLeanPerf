@@ -11,25 +11,25 @@ namespace NumLeanPerf.Blas
 
 open NumLean NumLean.Tensor NumLean.KernelLang
 
-def cpu32 : NL.Env Float32 (Rs := Buffer Float32) where
-  mk N seed := Tensor.ofFn fun i : Fin N => (value i.val seed).toFloat32
+def cpu32 : NL.Env Float32 (Buffer Float32) where
+  make N seed := Tensor.ofFn fun i : Fin N => (value i.val seed).toFloat32
   ofFloat := Float.toFloat32
   toFloat := Float32.toFloat
 
-def cpu64 : NL.Env Float64 (Rs := Buffer Float64) where
-  mk N seed := Tensor.ofFn fun i : Fin N => value i.val seed
+def cpu64 : NL.Env Float64 (Buffer Float64) where
+  make N seed := Tensor.ofFn fun i : Fin N => value i.val seed
   ofFloat := id
   toFloat := id
 
-def cl32 : NL.Env (CL Float32) (Rs := CLBuffer Float32) where
-  mk N seed := Tensor.ofHost (Tensor.ofFn fun i : Fin N => (value i.val seed).toFloat32 : Float32^[N])
+def cl32 : NL.Env (CL Float32) (CLBuffer Float32) where
+  make N seed := Tensor.ofHost (Tensor.ofFn fun i : Fin N => (value i.val seed).toFloat32 : Float32^[N])
   ofFloat x := OpenCLType.toDevice x.toFloat32
-  toFloat s := (OpenCLType.toHost s).toFloat
+  toFloat s := Float32.toFloat (OpenCLType.toHost s : Float32)
 
-def cl64 : NL.Env (CL Float64) (Rs := CLBuffer Float64) where
-  mk N seed := Tensor.ofHost (Tensor.ofFn fun i : Fin N => value i.val seed : Float64^[N])
+def cl64 : NL.Env (CL Float64) (CLBuffer Float64) where
+  make N seed := Tensor.ofHost (Tensor.ofFn fun i : Fin N => value i.val seed : Float64^[N])
   ofFloat x := OpenCLType.toDevice x
-  toFloat s := OpenCLType.toHost s
+  toFloat s := (OpenCLType.toHost s : Float64)
 
 /-- Why the device is unusable for `prec`, `none` if it can run it. -/
 def openclUnavailable (prec : Prec) : IO (Option String) := do
@@ -76,7 +76,7 @@ def environment : IO String := do
       OpenCL.init
       let name ← OpenCL.selectedDeviceName
       let info ← OpenCL.deviceInfo
-      let fp64 := (info.splitOn "double precision): yes").length > 1
+      let fp64 : Bool := decide ((info.splitOn "double precision): yes").length > 1)
       pure s!"\{\"device\":{jstr name},\"fp64\":{fp64},\"driver\":null,\"info\":{jstr info}}"
     catch _ => pure "null"
   return environmentJson cl

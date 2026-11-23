@@ -37,11 +37,11 @@ def getF32 (b : ByteArray) (i : Nat) : Float :=
   (Float32.ofBits w).toFloat
 
 def checksum64 (c : FloatArray) : Float :=
-  if c.size == 0 then 0.0 else c[0]! + c[c.size / 2]! + c[c.size - 1]!
+  if c.size == 0 then 0.0 else if c.size == 1 then c[0]! else c[0]! + c[c.size / 2]! + c[c.size - 1]!
 
 def checksum32 (c : ByteArray) : Float :=
   let n := c.size / 4
-  if n == 0 then 0.0 else getF32 c 0 + getF32 c (n / 2) + getF32 c (n - 1)
+  if n == 0 then 0.0 else if n == 1 then getF32 c 0 else getF32 c 0 + getF32 c (n / 2) + getF32 c (n - 1)
 
 /-- Backend code of the C tiers. -/
 def cBackend? : String → Option UInt8
