@@ -136,7 +136,7 @@ def mkCase (E : Env R Rs) (k : Kernel) (l : Blas.Layout) (n : Nat) : IO Case := 
   | .gemm, .contig => gemmCase E n (Tensor.Layout.rowMajor (h(n).prod h(n))).unitBatch
   | .gemm, .strided => gemmCase E n (subMatrix n).unitBatch
   | .gemm, .colmajor => gemmCase E n (Tensor.Layout.colMajor (h(n).prod h(n))).unitBatch
-  | .gemmBatched, .contig => gemmCase E n (batched batchCount n (Tensor.Layout.rowMajor (h(n).prod h(n))))
+  | .gemmBatched, .contig => gemmCase E n (Tensor.Layout.rowMajor (h(batchCount).prod (h(n).prod h(n))))
   | .gemmBatched, .strided => gemmCase E n (batched batchCount n (subMatrix n))
   | .gemmBatched, .colmajor => gemmCase E n (batched batchCount n (Tensor.Layout.colMajor (h(n).prod h(n))))
 
