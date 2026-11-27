@@ -2,16 +2,16 @@
  "schemaVersion": 2,
  "runs": [
   {
-   "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-11-23T123129Z.json",
-   "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
+   "file": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti/2026-11-27T095922Z.json",
+   "machineId": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti",
    "machine": {
-    "cpu": "12th Gen Intel(R) Core(TM) i7-1280P",
-    "logicalCores": 20,
-    "memoryBytes": 33339658240,
-    "os": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
-    "gpu": "Intel(R) OpenCL Graphics / Intel(R) Iris(R) Xe Graphics"
+    "cpu": "AMD Ryzen 9 9950X3D 16-Core Processor",
+    "logicalCores": 32,
+    "memoryBytes": 98649436160,
+    "os": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "gpu": "NVIDIA CUDA / NVIDIA GeForce RTX 5070 Ti"
    },
-   "createdAt": "2026-11-23T12:31:29Z",
+   "createdAt": "2026-11-27T09:59:22Z",
    "tuned": true,
    "kernels": [
     "axpy",
@@ -33,6 +33,27 @@
     "gpu": "NVIDIA CUDA / NVIDIA GeForce RTX 5070 Ti"
    },
    "createdAt": "2026-11-23T13:47:00Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
+  },
+  {
+   "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-11-23T123129Z.json",
+   "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
+   "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1280P",
+    "logicalCores": 20,
+    "memoryBytes": 33339658240,
+    "os": "Linux-7.0.0-38-generic-x86_64-with-glibc2.39",
+    "gpu": "Intel(R) OpenCL Graphics / Intel(R) Iris(R) Xe Graphics"
+   },
+   "createdAt": "2026-11-23T12:31:29Z",
    "tuned": true,
    "kernels": [
     "axpy",
