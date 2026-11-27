@@ -54,6 +54,14 @@ def nlImpls : List Impl :=
       make := fun k l p n => match p with
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
+    { id := "numlean-cpu-mt", name := "NumLean (CPU, all cores)", language := "lean", tier := "numlean-cpu"
+      description := "The same code as numlean-cpu, the process not pinned and NUMLEAN_THREADS unset: the compiled kernels whose groups are independent run on NumLean's pool of threads (the performance cores), by the schedules of the tuned host table; the same bits as one thread."
+      sources := nlSources fun k => match k with
+        | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
+      unavailable := fun _ => pure none
+      make := fun k l p n => match p with
+        | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
+        | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
     { id := "numlean-cpu-compiled", name := "NumLean (CPU, always compiled)", language := "lean", tier := "numlean-cpu"
       description := "Diagnostic: NumLean's compiled host kernels for every call, bypassing the size dispatch (what the dispatch would give if it never chose the generic loop)."
       sources := nlSources fun k => match k with

@@ -29,10 +29,16 @@ BATCH = 8  # constant batch of gemm-batched
 # Autotuner commands, run in order from ROOT before any measurement.  They write
 # ~/.cache/numlean/{host,opencl}/<device>/tuning-v1.txt.  An OpenCL tuner is skipped when the
 # machine has no OpenCL device (blasbench --list reports environment.opencl == null).
+# The host tuner pins its serial phase to the core NUMLEAN_TUNE_CORE itself and measures the schedules of several
+# threads on the whole machine, so it runs unpinned ("pin": False); the OpenCL tuner is pinned with taskset.
 TUNE_COMMANDS = [
-    {"name": "host", "cmd": ["lake", "exe", "numleanTune", "host"], "needs": None},
-    {"name": "opencl", "cmd": ["lake", "exe", "tuneOpenCL"], "needs": "opencl"},
+    {"name": "host", "cmd": ["lake", "exe", "numleanTune", "host"], "needs": None, "pin": False},
+    {"name": "opencl", "cmd": ["lake", "exe", "tuneOpenCL"], "needs": "opencl", "pin": True},
 ]
+# Tiers that run on several threads: unpinned, NumLean with its default team (NUMLEAN_THREADS unset: the
+# performance cores), OpenBLAS with one thread per physical core. Every other tier runs pinned to --core on one
+# thread (NUMLEAN_THREADS=1, OPENBLAS_NUM_THREADS=1).
+MT_IMPLS = {"numlean-cpu-mt", "openblas-mt"}
 # After tuning, rebuild so the tables are baked in (they are fixed at build time).
 REBUILD_COMMAND = ["lake", "build", "blasbench"]
 REBUILD_ENV = {"NUMLEAN_TUNING": "native"}
@@ -181,13 +187,38 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
-def tuning_files(kind):
+def tuning_file_of(device_dir):
+    """The tuning file of a device directory: the newest format (tuning-v2.txt, with the schedules of several
+    threads), else tuning-v1.txt, else None."""
+    for name in ("tuning-v2.txt", "tuning-v1.txt"):
+        f = device_dir / name
+        if f.is_file():
+            return f
+    return None
+
+
+def tuning_paths(kind):
     d = TUNING_CACHE / kind
-    out = {}
-    if d.is_dir():
-        for f in sorted(d.glob("*/tuning-v1.txt")):
-            out[f.parent.name] = file_hash(f)
-    return out
+    if not d.is_dir():
+        return []
+    return [f for f in (tuning_file_of(x) for x in sorted(d.iterdir()) if x.is_dir()) if f is not None]
+
+
+def tuning_files(kind):
+    return {f.parent.name: file_hash(f) for f in tuning_paths(kind)}
+
+
+def physical_cores():
+    """The physical cores this process may use (one per core id of the allowed CPUs), for OpenBLAS's threads."""
+    seen = set()
+    for cpu in os.sched_getaffinity(0):
+        try:
+            core = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/core_id").read_text().strip()
+            pkg = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology/physical_package_id").read_text().strip()
+            seen.add((pkg, core))
+        except OSError:
+            seen.add(("?", str(cpu)))
+    return max(1, len(seen))
 
 
 def tune(opencl_present, core):
@@ -197,7 +228,10 @@ def tune(opencl_present, core):
             print(f"tune {t['name']}: skipped (no OpenCL device)")
             continue
         print(f"tune {t['name']}: {shlex.join(t['cmd'])}", flush=True)
-        run(taskset(core) + t["cmd"])
+        if t["pin"]:
+            run(taskset(core) + t["cmd"])
+        else:
+            run(t["cmd"], env=dict(os.environ, **({"NUMLEAN_TUNE_CORE": str(core)} if core is not None else {})))
     env = dict(os.environ, **REBUILD_ENV)
     print(f"rebuild with {REBUILD_ENV}: {shlex.join(REBUILD_COMMAND)}", flush=True)
     run(REBUILD_COMMAND, env=env)
@@ -247,7 +281,8 @@ def environment(command):
         "gitCommit": run_optional(["git", "rev-parse", "HEAD"]),
         "gitDirty": (run_optional(["git", "status", "--porcelain"]) or "") != "",
         "command": command,
-        "openblasNumThreads": "1",
+        "openblasNumThreads": "1 (openblas-mt: one per physical core)",
+        "numleanThreads": "1 (numlean-cpu-mt: NUMLEAN_THREADS unset, the performance cores)",
     }
 
 
@@ -291,7 +326,9 @@ def main():
     if args.no_tune:
         tuning["reported"] = env_info.get("tuning")
 
-    run_env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1")
+    run_env = dict(os.environ, OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", NUMLEAN_THREADS="1")
+    mt_env = {k: v for k, v in os.environ.items() if k != "NUMLEAN_THREADS"}
+    mt_env.update(OPENBLAS_NUM_THREADS=str(physical_cores()), OMP_NUM_THREADS=str(physical_cores()))
     cpu = cpu_model()
     machine = {
         "id": machine_id(cpu, opencl), "cpu": cpu, "logicalCores": os.cpu_count(), "memoryBytes": memory_bytes(),
@@ -332,8 +369,10 @@ def main():
                                 continue
                         label = f"{k['id']} {layout} {prec} {impl['id']} n={n}"
                         try:
+                            mt = impl["id"] in MT_IMPLS
                             vals, err, checksum = run_case(k["id"], layout, prec, impl["id"], n, args.samples, args.min_ms,
-                                                           args.core, run_env, timeout=max(600, args.max_call_s * args.samples * 20))
+                                                           None if mt else args.core, mt_env if mt else run_env,
+                                                           timeout=max(600, args.max_call_s * args.samples * 20))
                         except subprocess.TimeoutExpired:
                             vals, err, checksum = None, "timeout", None
                         if vals is None:
@@ -372,7 +411,7 @@ def main():
         # keep the tables the run was built with next to it, so the numbers can be reproduced
         keep = out_dir / "tuning" / run_id
         for kind in ("host", "opencl"):
-            for f in sorted((TUNING_CACHE / kind).glob("*/tuning-v1.txt")):
+            for f in tuning_paths(kind):
                 keep.mkdir(parents=True, exist_ok=True)
                 (keep / f"{kind}-{f.parent.name}.txt").write_bytes(f.read_bytes())
     write_index(args.out_dir, doc, out)

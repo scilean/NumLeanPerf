@@ -7,7 +7,9 @@ package «NumLeanPerf» where
   -- NumLean's generic code specialised here calls `fma` (as in NumLeanOpenCL)
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
-require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "kernel-port"
+-- NumLeanOpenCL's `parallel-host` (NumLean's `parallel-host`: the host kernels on several threads, for the tier
+-- `numlean-cpu-mt`)
+require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "721ff31a9a6b88dc21358c6d49ada02cf1a66638"
 
 /-! ## Optional native libraries
 
