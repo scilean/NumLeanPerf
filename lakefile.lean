@@ -9,7 +9,7 @@ package «NumLeanPerf» where
 
 -- NumLeanOpenCL's `parallel-host` (NumLean's `parallel-host`: the host kernels on several threads, for the tier
 -- `numlean-cpu-mt`)
-require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "721ff31a9a6b88dc21358c6d49ada02cf1a66638"
+require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "c288f58da1209dd7d423ada7ec9a090b157116ad"
 
 /-! ## Optional native libraries
 
