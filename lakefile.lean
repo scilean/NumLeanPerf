@@ -7,7 +7,7 @@ package «NumLeanPerf» where
   -- NumLean's generic code specialised here calls `fma` (as in NumLeanOpenCL)
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
-require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "cb326591106c4674b7cd58c1c1145b346adef351"
+require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "26982551b579b1fd72ce09b1b55db189fcdf020b"
 
 /-! ## Optional native libraries
 
