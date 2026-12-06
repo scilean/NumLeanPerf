@@ -98,7 +98,7 @@ size from which a compiled kernel beats the generic loop) by a **tuning table pe
 measured by two tuners and **fixed when the program is built**. Benchmarking NumLean with the default tables (measured on
 someone else's machine) says little about your machine, so `benchmarks/run.py` always does this first:
 
-1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v1.txt`,
+1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt`,
 2. `lake exe tuneOpenCL` writes `~/.cache/numlean/opencl/<device>/tuning-v1.txt` (skipped without an OpenCL device),
 3. `NUMLEAN_TUNING=native lake build blasbench` bakes the tables in,
 

@@ -27,7 +27,7 @@ BATCH = 8  # constant batch of gemm-batched
 
 # --- TUNING (fill in / adjust) -------------------------------------------------------------------
 # Autotuner commands, run in order from ROOT before any measurement.  They write
-# ~/.cache/numlean/{host,opencl}/<device>/tuning-v1.txt.  An OpenCL tuner is skipped when the
+# ~/.cache/numlean/{host,opencl}/<device>/tuning-v<N>.txt (`tuning_file`).  An OpenCL tuner is skipped when the
 # machine has no OpenCL device (blasbench --list reports environment.opencl == null).
 TUNE_COMMANDS = [
     {"name": "host", "cmd": ["lake", "exe", "numleanTune", "host"], "needs": None},
@@ -181,13 +181,22 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16]
 
 
-def tuning_files(kind):
+def tuning_file(device_dir):
+    """The table a build reads from a device directory: the newest format there (as NumLean's `tuningFileIn`:
+    the host tuner writes `tuning-v2.txt` since NumLean 8ce137ad, the OpenCL tuner `tuning-v1.txt`)."""
+    for name in ("tuning-v2.txt", "tuning-v1.txt"):
+        if (device_dir / name).is_file():
+            return device_dir / name
+    return None
+
+
+def tuning_tables(kind):
     d = TUNING_CACHE / kind
-    out = {}
-    if d.is_dir():
-        for f in sorted(d.glob("*/tuning-v1.txt")):
-            out[f.parent.name] = file_hash(f)
-    return out
+    return [f for f in (tuning_file(p) for p in sorted(d.iterdir()) if p.is_dir()) if f] if d.is_dir() else []
+
+
+def tuning_files(kind):
+    return {f.parent.name: file_hash(f) for f in tuning_tables(kind)}
 
 
 def tune(opencl_present, core):
@@ -372,7 +381,7 @@ def main():
         # keep the tables the run was built with next to it, so the numbers can be reproduced
         keep = out_dir / "tuning" / run_id
         for kind in ("host", "opencl"):
-            for f in sorted((TUNING_CACHE / kind).glob("*/tuning-v1.txt")):
+            for f in tuning_tables(kind):
                 keep.mkdir(parents=True, exist_ok=True)
                 (keep / f"{kind}-{f.parent.name}.txt").write_bytes(f.read_bytes())
     write_index(args.out_dir, doc, out)
