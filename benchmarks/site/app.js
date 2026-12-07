@@ -6,8 +6,10 @@ const IMPLS = [
   { id: "lean-fast", color: "--s-lean-fast", marker: "square", dash: "6 3" },
   { id: "c-naive", color: "--s-c-naive", marker: "triangle", dash: "" },
   { id: "numlean-cpu", color: "--s-numlean-cpu", marker: "diamond", dash: "" },
+  { id: "numlean-cpu-mt", color: "--s-numlean-cpu-mt", marker: "diamond", dash: "6 3" },
   { id: "numlean-opencl", color: "--s-numlean-opencl", marker: "cross", dash: "" },
   { id: "openblas", color: "--s-openblas", marker: "circle", dash: "2 3" },
+  { id: "openblas-mt", color: "--s-openblas-mt", marker: "circle", dash: "6 3" },
   { id: "cublas", color: "--s-cublas", marker: "square", dash: "" },
 ];
 const IMPL_INFO = Object.fromEntries(IMPLS.map((i) => [i.id, i]));
@@ -191,7 +193,7 @@ if (typeof document !== "undefined") (function () {
     const m = doc.machine;
     add(`${m.cpu}, ${m.logicalCores} threads`);
     if (m.opencl?.device) add(`OpenCL: ${m.opencl.device}${m.opencl.fp64 ? "" : " (no fp64)"}`);
-    if (m.openblas) add(m.openblas + ", 1 thread");
+    if (m.openblas) add(m.openblas + ", 1 thread (openblas-mt: all cores)");
     if (m.cublas) add(m.cublas);
     add(`Lean: ${doc.environment.lean || "?"}`);
     if (doc.environment.gitDirty) add("dirty tree");

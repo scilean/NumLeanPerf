@@ -120,6 +120,10 @@ def hostImpls : List Impl :=
       description := "cblas_{s,d}axpy/dot/gemv/ger/gemm from the system OpenBLAS, one thread."
       sources := [], unavailable := host "openblas"
       make := hostCase "openblas" },
+    { id := "openblas-mt", name := "OpenBLAS (all cores)", language := "lib", tier := "openblas"
+      description := "cblas_{s,d}axpy/dot/gemv/ger/gemm from the system OpenBLAS, one thread per physical core (OPENBLAS_NUM_THREADS), the process not pinned."
+      sources := [], unavailable := host "openblas"
+      make := hostCase "openblas" },
     { id := "cublas", name := "cuBLAS", language := "lib", tier := "cublas"
       description := "cublas{S,D}axpy/dot/gemv/ger/gemm from cuBLAS, data resident on the GPU."
       sources := [], unavailable := host "cublas"
@@ -131,7 +135,7 @@ def environmentJson (opencl : String) : String :=
   let dev := Ffi.cudaDevice ()
   s!"\{\"opencl\":{opencl},\"openblas\":{if ob.isEmpty then "null" else jstr ob}," ++
   s!"\"cublas\":{if Ffi.available 2 == 1 then jstr (if dev.isEmpty then "cuBLAS" else dev) else "null"}," ++
-  s!"\"threads\":1,\"leanVersion\":{jstr Lean.versionString}}"
+  s!"\"threads\":\"1, the tiers -mt: several\",\"leanVersion\":{jstr Lean.versionString}}"
 
 def hostEnvironment : IO String := return environmentJson "null"
 

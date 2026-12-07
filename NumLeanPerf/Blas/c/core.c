@@ -94,7 +94,14 @@ extern void cblas_dgemm(int, int, int, int, int, int, double, const double*, int
 
 static int run_openblas(int kernel, int layout, int prec, size_t n, size_t batch, const void* a, const void* b, void* c) {
     static int once = 0;
-    if (!once) { openblas_set_num_threads(1); once = 1; }
+    /* the threads of OpenBLAS: OPENBLAS_NUM_THREADS (run.py sets 1, and one per physical core for the tier
+       openblas-mt), else 1 */
+    if (!once) {
+        const char* e = getenv("OPENBLAS_NUM_THREADS");
+        int t = e ? atoi(e) : 1;
+        openblas_set_num_threads(t > 0 ? t : 1);
+        once = 1;
+    }
     geo_t g;
     int st = geometry(kernel, layout, n, &g);
     if (st) return st;

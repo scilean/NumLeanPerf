@@ -8,9 +8,11 @@ BLAS kernels in Lean, compared across seven ways of computing them, on every mac
 | `lean-fast` | the same algorithm written for the compiler: `USize`, tail recursion, unchecked access. No tiling, no cache tricks | f64 |
 | `c-naive` | the same loops in C (`-O3 -march=native -ffp-contract=off`, no fast-math): what the Lean code would cost if it were as cheap as C | f32, f64 |
 | `numlean-cpu` | NumLean's host tensor algebra (`TensorRingOps`: generic loops for small sizes, compiled kernels above), one thread, **tuned** | f32, f64 |
+| `numlean-cpu-mt` | the same code on all the performance cores: the compiled kernels whose groups are independent run on NumLean's pool of threads by the schedules of the tuned table (the same bits as one thread) | f32, f64 |
 | `numlean-opencl` | NumLeanOpenCL's device tensor algebra (hand-written OpenCL kernels), data resident on the device | f32, f64 (device needs fp64) |
 | `numlean-opencl-gen` | NumLean's generated device kernels (`deviceRingOps32/64`), **tuned** per device | f32, f64 (device needs fp64) |
 | `openblas` | `cblas_{s,d}…` from the system OpenBLAS, one thread | f32, f64 |
+| `openblas-mt` | the same, one thread per physical core | f32, f64 |
 | `cublas` | cuBLAS, data resident on the GPU (only when a CUDA toolkit is found at build time) | f32, f64 |
 
 Tiers that cannot run on a machine (no GPU, no fp64, no OpenBLAS, no CUDA, `FloatArray` has no `Float32`) are
@@ -42,6 +44,11 @@ called with the matching `order`/`lda`/`inc`, NumLean with the matching `Layout`
 (`blasbench check …` prints a checksum after one call on fresh data).
 
 ## How a time is measured
+
+**Threads.** Every tier runs on one thread, pinned to `--core` (`NUMLEAN_THREADS=1`, `OPENBLAS_NUM_THREADS=1`), except
+the tiers `…-mt`: their processes are not pinned, NumLean runs with `NUMLEAN_THREADS` unset (its default team: the
+performance cores the process may use) and OpenBLAS with one thread per physical core. NumLean's results do not depend
+on the threads (`numlean-cpu` and `numlean-cpu-mt` print the same checksum).
 
 One process per (kernel, layout, precision, tier, size). Data is built before the clock starts. A *sample* is a batch of
 calls divided by the number of calls; the batch is calibrated to at least `--min-ms` (default 20 ms) and ends with one
@@ -98,7 +105,9 @@ size from which a compiled kernel beats the generic loop) by a **tuning table pe
 measured by two tuners and **fixed when the program is built**. Benchmarking NumLean with the default tables (measured on
 someone else's machine) says little about your machine, so `benchmarks/run.py` always does this first:
 
-1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt`,
+1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt` (format 2: with the schedules of
+   several threads; it pins its serial phase to `NUMLEAN_TUNE_CORE` itself, which `run.py` sets from `--core`, and
+   measures the schedules on the whole machine, so it runs unpinned),
 2. `lake exe tuneOpenCL` writes `~/.cache/numlean/opencl/<device>/tuning-v1.txt` (skipped without an OpenCL device),
 3. `NUMLEAN_TUNING=native lake build blasbench` bakes the tables in,
 
