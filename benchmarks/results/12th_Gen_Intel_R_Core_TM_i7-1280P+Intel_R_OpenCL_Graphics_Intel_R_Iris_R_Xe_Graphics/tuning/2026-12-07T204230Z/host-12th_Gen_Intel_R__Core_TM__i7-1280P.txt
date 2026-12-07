@@ -1,0 +1,104 @@
+numlean-tuning 2
+machine model=12th_Gen_Intel(R)_Core(TM)_i7-1280P features=sse4_2,avx,avx2,fma cpus=20 cores=14 perf_cores=6 hybrid=1 smt=2 l3_domains=1 l3_cores=14 numa=1 quota=0 l2=2097152 l3=25165824 l3_min=25165824 team=6 sysfs=1
+f32 sum fast 192:1
+f32 sum strided 384:1
+f32 sum many 1024:1
+f32 sum other
+f32 axpy fast 96:1
+f32 axpy strided 128:1
+f32 axpy many 1024:1
+f32 axpy other 4096:1
+f32 axpySelf fast 96:1
+f32 axpySelf strided 256:1
+f32 axpySelf many 1024:1
+f32 axpySelf other 2048:1
+f32 scal fast 64:1
+f32 scal strided 96:1
+f32 scal many 1024:1
+f32 scal other 3072:1
+f32 dot fast 192:1
+f32 dot strided 1536:1
+f32 dot many 1536:1
+f32 dot other
+f32 mul fast 64:1
+f32 mul strided 128:1
+f32 mul many 1536:1
+f32 mul other 16384:1
+f32 gemv fast 9216:1
+f32 gemv strided 9216:1
+f32 ger fast 256:1
+f32 gemm fast 4096:1
+f32 gemm strided 32768:1
+f32 gemvNew fast 4096:1
+f32 gemvNew strided 9216:1
+f32 gemmNew fast 1728:1
+f32 gemmNew strided 32768:1
+f32 scatterAdd fast 3072:1
+f32 copySlice fast
+f32 gemmPack fast 134217728:1
+f64 sum fast 192:1
+f64 sum strided 256:1
+f64 sum many 1024:1
+f64 sum other
+f64 axpy fast 96:1
+f64 axpy strided 128:1
+f64 axpy many 1024:1
+f64 axpy other 8192:1
+f64 axpySelf fast 96:1
+f64 axpySelf strided 256:1
+f64 axpySelf many 1024:1
+f64 axpySelf other 3072:1
+f64 scal fast 48:1
+f64 scal strided 192:1
+f64 scal many 1536:1
+f64 scal other 3072:1
+f64 dot fast 192:1
+f64 dot strided 512:1
+f64 dot many 2048:1
+f64 dot other
+f64 mul fast 64:1
+f64 mul strided 192:1
+f64 mul many 1536:1
+f64 mul other 8192:1
+f64 gemv fast 9216:1
+f64 gemv strided 9216:1
+f64 ger fast 256:1
+f64 gemm fast 4096:1
+f64 gemm strided 32768:1
+f64 gemvNew fast 4096:1
+f64 gemvNew strided 9216:1
+f64 gemmNew fast 1728:1
+f64 gemmNew strided 32768:1
+f64 scatterAdd fast 3072:1
+f64 copySlice fast
+f64 gemmPack fast 16777216:1
+c32 sum fast
+c32 axpy fast 768:1
+c32 axpySelf fast 3072:1
+c32 scal fast 768:1
+c32 dot fast 512:1
+c32 mul fast 1024:1
+c32 gemv fast 2304:1
+c32 ger fast
+c32 gemm fast 4096:1
+c32 gemvNew fast 576:1
+c32 gemmNew fast 512:1
+c64 sum fast 12288:1
+c64 axpy fast 1536:1
+c64 axpySelf fast
+c64 scal fast 2048:1
+c64 dot fast 768:1
+c64 mul fast 2048:1
+c64 gemv fast 2304:1
+c64 ger fast
+c64 gemm fast 4096:1
+c64 gemvNew fast 1024:1
+c64 gemmNew fast 512:1
+f32 gemm fast par compute=262144:cores memory=0:1
+f32 gemmPack fast par compute=0:1 memory=16384:cores
+f32 gemmRowBlockPar fast 32:1
+f32 gemmPackPar fast 25:1
+f64 gemm fast par compute=110592:cores memory=0:1
+f64 gemmPack fast par compute=0:1 memory=4096:cores
+f64 gemmRowBlockPar fast 16:1
+f64 gemmPackPar fast 200:1

@@ -2,6 +2,27 @@
  "schemaVersion": 2,
  "runs": [
   {
+   "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-12-07T204230Z.json",
+   "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
+   "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1280P",
+    "logicalCores": 20,
+    "memoryBytes": 33339654144,
+    "os": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "gpu": "Intel(R) OpenCL Graphics / Intel(R) Iris(R) Xe Graphics"
+   },
+   "createdAt": "2026-12-07T20:42:30Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
+  },
+  {
    "file": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti/2026-11-27T095922Z.json",
    "machineId": "AMD_Ryzen_9_9950X3D_16-Core_Processor+NVIDIA_CUDA_NVIDIA_GeForce_RTX_5070_Ti",
    "machine": {
