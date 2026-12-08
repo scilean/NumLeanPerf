@@ -62,14 +62,6 @@ def nlImpls : List Impl :=
       make := fun k l p n => match p with
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
-    { id := "numlean-cpu-compiled", name := "NumLean (CPU, always compiled)", language := "lean", tier := "numlean-cpu"
-      description := "Diagnostic: NumLean's compiled host kernels for every call, bypassing the size dispatch (what the dispatch would give if it never chose the generic loop)."
-      sources := nlSources fun k => match k with
-        | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
-      unavailable := fun _ => pure none
-      make := fun k l p n => match p with
-        | .f32 => NL.mkCase (inst := Host.tensorRingOps32) cpu32 k l n
-        | .f64 => NL.mkCase (inst := Host.tensorRingOps64) cpu64 k l n },
     { id := "numlean-opencl", name := "NumLeanOpenCL (GPU)", language := "lean", tier := "numlean-opencl"
       description := "NumLeanOpenCL's device tensor algebra (hand-written OpenCL kernels), data resident on the device; a result is awaited by a one-entry read."
       sources := nlSources fun k => match k with
