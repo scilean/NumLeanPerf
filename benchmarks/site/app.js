@@ -8,6 +8,7 @@ const IMPLS = [
   { id: "numlean-cpu", color: "--s-numlean-cpu", marker: "diamond", dash: "" },
   { id: "numlean-cpu-mt", color: "--s-numlean-cpu-mt", marker: "diamond", dash: "6 3" },
   { id: "numlean-opencl", color: "--s-numlean-opencl", marker: "cross", dash: "" },
+  { id: "numlean-opencl-gen", color: "--s-numlean-opencl-gen", marker: "cross", dash: "6 3" },
   { id: "openblas", color: "--s-openblas", marker: "circle", dash: "2 3" },
   { id: "openblas-mt", color: "--s-openblas-mt", marker: "circle", dash: "6 3" },
   { id: "cublas", color: "--s-cublas", marker: "square", dash: "" },
@@ -126,8 +127,15 @@ if (typeof document !== "undefined") (function () {
     history.replaceState(null, "", "#" + h.toString());
   }
 
+  /** Tiers of the current run: the known ones in IMPLS order, then any the viewer does not know yet (grey, so they still show). */
+  function implsOf(doc) {
+    const extra = Object.keys(doc.implementations || {}).concat(doc.results.map((r) => r.impl)).filter((id) => !IMPL_INFO[id]);
+    for (const id of new Set(extra)) IMPL_INFO[id] = { id, color: "--muted", marker: "cross", dash: "1 2" };
+    return IMPLS.concat([...new Set(extra)].map((id) => IMPL_INFO[id]));
+  }
+
   async function loadDoc(file) {
-    if (!docCache.has(file)) docCache.set(file, fetch(`${RESULTS}/${file}`).then((r) => { if (!r.ok) throw new Error(file); return r.json(); }));
+    if (!docCache.has(file)) docCache.set(file, fetch(`${RESULTS}/${file}`, { cache: "no-cache" }).then((r) => { if (!r.ok) throw new Error(file); return r.json(); }));
     return docCache.get(file);
   }
 
@@ -200,7 +208,8 @@ if (typeof document !== "undefined") (function () {
 
     // legend
     const legend = $("legend"); legend.innerHTML = "";
-    for (const info of IMPLS) {
+    const impls = implsOf(doc);
+    for (const info of impls) {
       const impl = doc.implementations[info.id];
       const has = !!(series[info.id] && series[info.id].length);
       const lab = document.createElement("label");
@@ -217,7 +226,7 @@ if (typeof document !== "undefined") (function () {
       lab.append(cb, sw, t); legend.appendChild(lab);
     }
 
-    const visible = IMPLS.filter((i) => series[i.id]?.length && !state.hidden.has(i.id));
+    const visible = impls.filter((i) => series[i.id]?.length && !state.hidden.has(i.id));
     const baseByN = new Map((series[base] || []).map((p) => [p.n, p.median]));
     drawChart(visible, series, metric, baseByN);
 
@@ -313,7 +322,7 @@ if (typeof document !== "undefined") (function () {
     head.insertCell().outerHTML = "<th>implementation</th>";
     for (const n of sizes) head.insertCell().outerHTML = `<th>${fmtSize(n)}</th>`;
     const body = t.createTBody();
-    for (const info of IMPLS) {
+    for (const info of implsOf(state.doc)) {
       if (!series[info.id]) continue;
       const row = body.insertRow();
       row.insertCell().textContent = state.doc.implementations[info.id]?.name || info.id;
@@ -350,7 +359,7 @@ if (typeof document !== "undefined") (function () {
   window.addEventListener("resize", () => { $("tip").hidden = true; });
 
   readHash();
-  fetch(`${RESULTS}/index.json`).then((r) => r.json()).then((idx) => {
+  fetch(`${RESULTS}/index.json`, { cache: "no-cache" }).then((r) => r.json()).then((idx) => {
     state.index = idx;
     if (!idx.runs.length) { $("kernelDesc").textContent = "No results yet."; return; }
     return refresh();
