@@ -2,6 +2,27 @@
  "schemaVersion": 2,
  "runs": [
   {
+   "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-12-08T173255Z.json",
+   "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
+   "machine": {
+    "cpu": "12th Gen Intel(R) Core(TM) i7-1280P",
+    "logicalCores": 20,
+    "memoryBytes": 33339654144,
+    "os": "Linux-7.0.0-44-generic-x86_64-with-glibc2.39",
+    "gpu": "Intel(R) OpenCL Graphics / Intel(R) Iris(R) Xe Graphics"
+   },
+   "createdAt": "2026-12-08T17:32:55Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
+  },
+  {
    "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-12-07T204230Z.json",
    "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
    "machine": {
