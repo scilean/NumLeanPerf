@@ -7,7 +7,11 @@ package «NumLeanPerf» where
   -- NumLean's generic code specialised here calls `fma` (as in NumLeanOpenCL)
   moreLeancArgs := #["-mfma", "-ffp-contract=off"]
 
--- NumLeanOpenCL main fbd6aef, on NumLean main cf444e91 (host JIT platform, kernel renames, parallel host)
+-- NumLean main 0c393a97 (host fast paths: batched gemm by tiles, operands read through strides, strided ger);
+-- required directly so that it overrides NumLeanOpenCL's pin (cf444e91)
+require NumLean from git "git@github.com:scilean/NumLean.git" @ "0c393a97947734daae74506dd0dd6fcb00cbee32"
+
+-- NumLeanOpenCL main fbd6aef (its own pin: NumLean main cf444e91)
 require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "fbd6aefae9abd8158422af843df61a522ba5c069"
 
 /-! ## Optional native libraries
