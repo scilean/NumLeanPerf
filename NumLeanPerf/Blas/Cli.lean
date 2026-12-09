@@ -116,7 +116,7 @@ def hostImpls : List Impl :=
       description := "The same loops in C (-O3 -march=native -ffp-contract=off, no fast-math), called through the Lean FFI."
       sources := cSrc, unavailable := host "c-naive"
       make := hostCase "c-naive" },
-    { id := "openblas", name := "OpenBLAS", language := "lib", tier := "openblas"
+    { id := "openblas", name := "OpenBLAS (single core)", language := "lib", tier := "openblas"
       description := "cblas_{s,d}axpy/dot/gemv/ger/gemm from the system OpenBLAS, one thread."
       sources := [], unavailable := host "openblas"
       make := hostCase "openblas" },

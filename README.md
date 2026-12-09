@@ -9,7 +9,6 @@ BLAS kernels in Lean, compared across seven ways of computing them, on every mac
 | `c-naive` | the same loops in C (`-O3 -march=native -ffp-contract=off`, no fast-math): what the Lean code would cost if it were as cheap as C | f32, f64 |
 | `numlean-cpu` | NumLean's host tensor algebra (`TensorRingOps`: generic loops for small sizes, compiled kernels above), one thread, **tuned** | f32, f64 |
 | `numlean-cpu-mt` | the same code on all the performance cores: the compiled kernels whose groups are independent run on NumLean's pool of threads by the schedules of the tuned table (the same bits as one thread) | f32, f64 |
-| `numlean-opencl` | NumLeanOpenCL's device tensor algebra (hand-written OpenCL kernels), data resident on the device | f32, f64 (device needs fp64) |
 | `numlean-opencl-gen` | NumLean's generated device kernels (`deviceRingOps32/64`), **tuned** per device | f32, f64 (device needs fp64) |
 | `openblas` | `cblas_{s,d}…` from the system OpenBLAS, one thread | f32, f64 |
 | `openblas-mt` | the same, one thread per physical core | f32, f64 |

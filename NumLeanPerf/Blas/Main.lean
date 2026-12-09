@@ -46,7 +46,7 @@ def nlSources (names : Kernel → String) : List (Kernel × Source) :=
   Kernel.all.map fun k => (k, { file := "NumLeanPerf/Blas/NumLean.lean", symbol := names k })
 
 def nlImpls : List Impl :=
-  [ { id := "numlean-cpu", name := "NumLean (CPU)", language := "lean", tier := "numlean-cpu"
+  [ { id := "numlean-cpu", name := "NumLean (single core)", language := "lean", tier := "numlean-cpu"
       description := "NumLean's host tensor algebra (TensorRingOps instance for Float32/Float64: generic loops for small sizes, compiled kernels above, by the tuned host table), one thread."
       sources := nlSources fun k => match k with
         | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
@@ -54,7 +54,7 @@ def nlImpls : List Impl :=
       make := fun k l p n => match p with
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
-    { id := "numlean-cpu-mt", name := "NumLean (CPU, all cores)", language := "lean", tier := "numlean-cpu"
+    { id := "numlean-cpu-mt", name := "NumLean (all cores)", language := "lean", tier := "numlean-cpu"
       description := "The same code as numlean-cpu, the process not pinned and NUMLEAN_THREADS unset: the compiled kernels whose groups are independent run on NumLean's pool of threads (the performance cores), by the schedules of the tuned host table; the same bits as one thread."
       sources := nlSources fun k => match k with
         | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
@@ -62,16 +62,8 @@ def nlImpls : List Impl :=
       make := fun k l p n => match p with
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
-    { id := "numlean-opencl", name := "NumLeanOpenCL (GPU)", language := "lean", tier := "numlean-opencl"
-      description := "NumLeanOpenCL's device tensor algebra (hand-written OpenCL kernels), data resident on the device; a result is awaited by a one-entry read."
-      sources := nlSources fun k => match k with
-        | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
-      unavailable := openclUnavailable
-      make := fun k l p n => match p with
-        | .f32 => NL.mkCase cl32 k l n
-        | .f64 => NL.mkCase cl64 k l n },
     { id := "numlean-opencl-gen", name := "NumLeanOpenCL (generated kernels)", language := "lean", tier := "numlean-opencl-gen"
-      description := "NumLean's generated device kernels (deviceRingOps32/64), tuned by the device tuner."
+      description := "NumLean's generated device kernels (deviceRingOps32/64, the instance of NumLeanOpenCL), tuned by the device tuner, data resident on the device; a result is awaited by a one-entry read."
       sources := nlSources fun k => match k with
         | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
       unavailable := openclUnavailable

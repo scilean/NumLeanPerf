@@ -22,7 +22,7 @@ I = [
     ("lean-fast", "Lean optimized", "lean", "lean", 1.2, 250, ["f64"]),
     ("c-naive", "C naive", "c", "c", 1.5, 150, ["f32", "f64"]),
     ("numlean-cpu", "NumLean CPU", "numlean", "lean", 25, 900, ["f32", "f64"]),
-    ("numlean-opencl", "NumLean OpenCL", "numlean", "lean", 180, 40000, ["f32"]),
+    ("numlean-opencl-gen", "NumLean OpenCL", "numlean", "lean", 180, 40000, ["f32"]),
     ("openblas", "OpenBLAS", "lib", "lib", 45, 400, ["f32", "f64"]),
     ("cublas", "cuBLAS", "lib", "lib", 4000, 12000, ["f32", "f64"]),
 ]
@@ -33,7 +33,7 @@ FL = {"axpy": lambda n: 2 * n, "dot": lambda n: 2 * n, "gemv": lambda n: 2 * n *
 def avail(i):
     if i[0] == "cublas":
         return False, "no CUDA toolkit at build time"
-    if i[0] == "numlean-opencl" and M == "b":
+    if i[0] == "numlean-opencl-gen" and M == "b":
         return False, "no OpenCL device"
     return True, None
 
@@ -64,7 +64,7 @@ def run(argv):
     peak = i[4] * (1.0 if M == "a" else 0.6) * (1.4 if prec == "f32" else 1.0)
     pen = {"contig": 1.0, "strided": 1.5, "colmajor": 1.8}[layout]
     fl = FL[kernel](n)
-    ramp = 1 / (1 + (2e5 / max(fl, 1)) ** 0.5) if i[0] == "numlean-opencl" else 1.0
+    ramp = 1 / (1 + (2e5 / max(fl, 1)) ** 0.5) if i[0] == "numlean-opencl-gen" else 1.0
     t = (i[5] + fl / (peak * ramp) * pen) * 1e-9
     for _ in range(samples):
         print("sample", t * 1e9 * (1 + rnd.gauss(0, 0.02)))

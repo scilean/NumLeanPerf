@@ -7,7 +7,6 @@ const IMPLS = [
   { id: "c-naive", color: "--s-c-naive", marker: "triangle", dash: "" },
   { id: "numlean-cpu", color: "--s-numlean-cpu", marker: "diamond", dash: "" },
   { id: "numlean-cpu-mt", color: "--s-numlean-cpu-mt", marker: "diamond", dash: "6 3" },
-  { id: "numlean-opencl", color: "--s-numlean-opencl", marker: "cross", dash: "" },
   { id: "numlean-opencl-gen", color: "--s-numlean-opencl-gen", marker: "cross", dash: "6 3" },
   { id: "openblas", color: "--s-openblas", marker: "circle", dash: "2 3" },
   { id: "openblas-mt", color: "--s-openblas-mt", marker: "circle", dash: "6 3" },

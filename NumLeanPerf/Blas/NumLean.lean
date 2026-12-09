@@ -5,15 +5,15 @@ import NumLeanPerf.Blas.Spec
 import NumLeanPerf.Blas.Cpu
 
 /-!
-# NumLean tiers: `numlean-cpu`, `numlean-opencl`, `numlean-opencl-gen`
+# NumLean tiers: `numlean-cpu`, `numlean-opencl-gen`
 
 The same six kernels through NumLean's tensor algebra, `TensorRingOps Rs R`, with the layouts of `Spec`
 (`rowMajor`, `colMajor`, every second entry, an `n × n` sub-matrix of an `n × 2n` matrix, a batch axis in front):
 
 * `numlean-cpu`: the instance the compiler finds for `Float32` / `Float64` (`Host.tensorRingOpsAuto32/64`: NumLean's
   generic loops below a size, compiled kernels above, by the host tuning table);
-* `numlean-opencl`: the instance of NumLeanOpenCL (the hand-written kernels), `CL Float32` / `CL Float64`;
-* `numlean-opencl-gen`: NumLean's generated kernels (`deviceRingOps32/64`, device tuning table).
+* `numlean-opencl-gen`: NumLean's generated kernels (`deviceRingOps32/64`, the instance of NumLeanOpenCL for
+  `CL Float32` / `CL Float64`, device tuning table).
 
 `axpy`, `ger` update in place (threaded through an `IO.Ref`); `dot`, `gemv`, `gemm` produce a fresh result (`tensorDot`,
 `tensorGemvNew`, `tensorGemmNew`). A device result stays pending; `sync` reads one entry back, which waits for the queue.
