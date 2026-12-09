@@ -62,7 +62,7 @@ def nlImpls : List Impl :=
       make := fun k l p n => match p with
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
-    { id := "numlean-opencl-gen", name := "NumLeanOpenCL (generated kernels)", language := "lean", tier := "numlean-opencl-gen"
+    { id := "numlean-opencl-gen", name := "NumLeanOpenCL (GPU)", language := "lean", tier := "numlean-opencl-gen"
       description := "NumLean's generated device kernels (deviceRingOps32/64, the instance of NumLeanOpenCL), tuned by the device tuner, data resident on the device; a result is awaited by a one-entry read."
       sources := nlSources fun k => match k with
         | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"

@@ -466,7 +466,7 @@
    }
   },
   "numlean-opencl-gen": {
-   "name": "NumLeanOpenCL (generated kernels)",
+   "name": "NumLeanOpenCL (GPU)",
    "tier": "numlean-opencl-gen",
    "language": "lean",
    "description": "NumLean's generated device kernels (deviceRingOps32/64), tuned by the device tuner.",
