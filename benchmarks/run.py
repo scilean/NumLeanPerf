@@ -300,6 +300,8 @@ def main():
     ap.add_argument("--no-tune", action="store_true", help="skip the autotuners: the result is marked untuned")
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--core", type=int, default=None, help="pin to this core with taskset (default: unpinned)")
+    ap.add_argument("--settle", type=float, default=0, metavar="S",
+                    help="seconds of rest between the rebuild after tuning and the first measurement (the CPU cools down)")
     ap.add_argument("--out-dir", type=Path, default=RESULTS_DIR)
     args = ap.parse_args()
     if args.quick:
@@ -318,6 +320,9 @@ def main():
         print("WARNING: --no-tune: results are marked UNTUNED and must not be submitted.", file=sys.stderr)
     else:
         seconds = tune(opencl is not None, args.core)
+        if args.settle:
+            print(f"settle: {args.settle:g} s", flush=True)
+            time.sleep(args.settle)
         listing = json.loads(run(bench_command("--list")).stdout)  # re-read: tuning ids may change
         env_info = listing.get("environment", {})
         tuning = {"status": "tuned", "seconds": round(seconds, 1),
