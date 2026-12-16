@@ -221,6 +221,18 @@ def physical_cores():
     return max(1, len(seen))
 
 
+def check_tuner(name, stderr):
+    """Print the tuner's own messages and stop when it did not measure everything. On a busy machine the host tuner
+    exits 0 and writes a file with the default schedules of several threads: such a table must not pass as tuned. (On a
+    machine with one core there is nothing to measure.)"""
+    for line in stderr.splitlines():
+        if line.startswith("numleanTune:"):
+            print(f"  {line}", flush=True)
+        if "schedules were not measured" in line and "one core only" not in line:
+            raise SystemExit(f"tune {name}: incomplete, the machine was busy; stop the other programs and run again "
+                             "(the tuning file now has the default schedules)")
+
+
 def tune(opencl_present, core):
     t0 = time.time()
     for t in TUNE_COMMANDS:
@@ -229,9 +241,10 @@ def tune(opencl_present, core):
             continue
         print(f"tune {t['name']}: {shlex.join(t['cmd'])}", flush=True)
         if t["pin"]:
-            run(taskset(core) + t["cmd"])
+            p = run(taskset(core) + t["cmd"])
         else:
-            run(t["cmd"], env=dict(os.environ, **({"NUMLEAN_TUNE_CORE": str(core)} if core is not None else {})))
+            p = run(t["cmd"], env=dict(os.environ, **({"NUMLEAN_TUNE_CORE": str(core)} if core is not None else {})))
+        check_tuner(t["name"], p.stderr)
     env = dict(os.environ, **REBUILD_ENV)
     print(f"rebuild with {REBUILD_ENV}: {shlex.join(REBUILD_COMMAND)}", flush=True)
     run(REBUILD_COMMAND, env=env)
