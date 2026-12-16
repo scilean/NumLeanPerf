@@ -4,7 +4,8 @@
 #   benchmarks/run-full.sh                 # an idle machine on mains power; about 70 min on an i7-1280P
 #   benchmarks/run-full.sh --core 4        # another performance core for the tiers on one thread
 #   benchmarks/run-full.sh --smoke         # 10 min: the smallest sizes, untuned, results in .lake/smoke-results
-#   benchmarks/run-full.sh --force         # measure although the machine is busy (do not submit such a result)
+#   benchmarks/run-full.sh --force         # measure although the machine is busy or on battery: results in
+#                                          # .lake/forced-results, nothing to submit
 #
 # In this order:
 #   1. build `blasbench` and the two tuners (before the wait, so that the build does not disturb them);
@@ -20,7 +21,9 @@ cd "$(dirname "$0")/.."
 core=3 smoke=0 force=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --core) core=${2:?--core needs a number}; shift 2 ;;
+    --core)
+      [[ ${2:-} =~ ^[0-9]+$ ]] || { echo "run-full.sh: --core needs the number of one core" >&2; exit 2; }
+      core=$2; shift 2 ;;
     --smoke) smoke=1; shift ;;
     --force) force=1; shift ;;
     -h|--help) sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p}' "$0"; exit 0 ;;
@@ -29,13 +32,18 @@ while [ $# -gt 0 ]; do
 done
 die() { echo "run-full.sh: $*" >&2; exit 1; }
 
-# no suspend while it runs (a laptop suspends when nobody types)
-if [ -z "${RUN_FULL_INHIBITED:-}" ] && command -v systemd-inhibit >/dev/null &&
-    systemd-inhibit --what=idle:sleep true 2>/dev/null; then
+# no suspend while it runs (a laptop suspends when nobody types, or when its lid is closed)
+inhibit=
+if [ -z "${RUN_FULL_INHIBITED:-}" ] && command -v systemd-inhibit >/dev/null; then
+  for what in idle:sleep:handle-lid-switch idle:sleep; do
+    systemd-inhibit --what=$what true </dev/null 2>/dev/null && { inhibit=$what; break; }
+  done
+fi
+if [ -n "$inhibit" ]; then
   args=(--core "$core")
   [ $smoke = 1 ] && args+=(--smoke)
   [ $force = 1 ] && args+=(--force)
-  RUN_FULL_INHIBITED=1 exec systemd-inhibit --what=idle:sleep --who=run-full.sh --why="benchmark" \
+  RUN_FULL_INHIBITED=1 exec systemd-inhibit --what="$inhibit" --who=run-full.sh --why="benchmark" \
     bash benchmarks/run-full.sh "${args[@]}"
 fi
 
@@ -43,9 +51,10 @@ mkdir -p .lake
 log=.lake/run-full-$(date +%Y%m%dT%H%M%S).log
 exec > >(tee "$log") 2>&1
 
-# settings of the caller that would change what is measured or built
-unset BLASBENCH NUMLEAN_THREADS NUMLEAN_TUNING NUMLEAN_TUNING_HOST NUMLEAN_TUNING_OPENCL NUMLEAN_JIT NUMLEAN_JIT_TARGET \
-  NUMLEAN_CC NUMLEAN_ALLOW_SEMANTICS NUMLEAN_TUNE_PAR_ONLY OPENBLAS_NUM_THREADS OMP_NUM_THREADS
+# settings of the caller that would change what is measured or built; the choice of the device stays
+for v in BLASBENCH $(compgen -e NUMLEAN_ || true) $(compgen -e OPENBLAS_ || true) $(compgen -e OMP_ || true); do
+  [ "$v" = NUMLEAN_OPENCL_DEVICE ] || unset "$v"
+done
 
 # the core: one that exists, and on a hybrid CPU a performance core
 taskset -c "$core" true 2>/dev/null || die "core $core does not exist or may not be used"
@@ -58,12 +67,17 @@ sys.exit(0 if any(int(r[0]) <= core <= int(r[-1]) for r in ranges) else 1)
 PY
 fi
 
-for s in /sys/class/power_supply/A*/online; do
-  if [ -r "$s" ] && [ "$(cat "$s")" = 0 ]; then
-    [ $force = 1 ] || [ $smoke = 1 ] || die "the machine runs on battery (--force to run anyway)"
-    echo "WARNING: on battery"
-  fi
-done
+on_battery() {
+  local s
+  for s in /sys/class/power_supply/A*/online; do
+    [ -r "$s" ] && [ "$(cat "$s")" = 0 ] && return 0
+  done
+  return 1
+}
+if on_battery; then
+  [ $force = 1 ] || [ $smoke = 1 ] || die "the machine runs on battery (--force to run anyway)"
+  echo "WARNING: on battery"
+fi
 
 echo "== 1. build"
 # with the default tables (NUMLEAN_TUNING is unset above), as `lake exe` of the tuners in step 3 asks for them: with
@@ -82,8 +96,10 @@ fi
 
 echo "== 2. wait for a quiet machine"
 max=${MAX_LOAD:-1.5}
+out_dir=$PWD/benchmarks/results
 quiet() { awk -v m="$max" '{ exit !($1 <= m) }' /proc/loadavg; }
 if [ $force = 1 ]; then
+  out_dir=$PWD/.lake/forced-results
   export NUMLEAN_TUNE_MAX_LOAD=1000 NUMLEAN_TUNE_MAX_OTHERS=1000
 else
   for _ in $(seq 90); do
@@ -95,7 +111,7 @@ else
 fi
 
 echo "== 3. tune, rebuild, measure (load $(cut -d' ' -f1-3 /proc/loadavg), core $core, $(date '+%F %T'))"
-python3 -u benchmarks/run.py --no-build --core "$core" --settle 60
+python3 -u benchmarks/run.py --no-build --core "$core" --settle 60 --out-dir "$out_dir"
 sleep 1  # tee writes the log
 out=$(sed -n 's/^wrote //p' "$log" | tail -1)
 [ -f "$out" ] || die "no result file"
@@ -104,5 +120,10 @@ echo "== 4. check (load $(cut -d' ' -f1-3 /proc/loadavg), $(date '+%F %T'))"
 python3 benchmarks/check_results.py --require-tuned "$out"
 grep 'SKIPPED' "$log" | grep -v '(unavailable)' || true
 echo "result: $out"
+if [ $force = 1 ]; then
+  echo "forced run, the machine was not required to be quiet: do not submit it or copy it to benchmarks/results"
+  exit 0
+fi
+if on_battery; then echo "WARNING: on battery now: the mains failed during the run, do not submit"; fi
 echo "look:   python3 -m http.server -d benchmarks 8000   # http://localhost:8000/site/"
 echo "submit: git add benchmarks/results && git commit"
