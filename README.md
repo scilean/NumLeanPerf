@@ -148,6 +148,6 @@ NumLeanPerf/Blas/Cli.lean         `blasbench --list | check | run`
 NumLeanPerf/Blas/Main.lean        the executable (all tiers); MainHost.lean: host tiers only
 benchmarks/run.py                 tuning, measuring, writing results
 benchmarks/check_results.py       schema check of a results file
-benchmarks/site/                  the viewer (static, GitHub Pages)
+benchmarks/site/                  the viewer (static; scilean.github.io publishes it with the results every night)
 benchmarks/ctest/                 plain-C test of the C backends: naive C against OpenBLAS and a reference
 ```

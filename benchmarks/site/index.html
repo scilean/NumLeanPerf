@@ -1,22 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="light">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NumLean BLAS Benchmarks</title>
-  <link rel="stylesheet" href="styles.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BLAS benchmarks</title>
+<!-- scilean.github.io publishes this page as the BLAS section of its benchmarks. It takes the main element, styles.css
+     and app.js, and adds its own header, footer, fonts and colours (scripts/frame_page.py there); data-results of the
+     script tag says where the results are. The rest is for looking at the page here. -->
+<link rel="stylesheet" href="standalone.css" data-standalone>
+<link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <header>
-    <div>
-      <p class="eyebrow">NumLeanPerf</p>
-      <h1>BLAS kernels across implementations</h1>
-      <p class="sub">Native Lean, optimized Lean, naive C, NumLean CPU, NumLeanOpenCL, OpenBLAS, cuBLAS.</p>
-    </div>
-    <button id="themeBtn" type="button" aria-label="Toggle theme">Theme</button>
-  </header>
+<button id="themeBtn" type="button" onclick="const d = document.documentElement.dataset; d.theme = d.theme === 'dark' ? 'light' : 'dark'">Light / dark</button>
 
-  <section class="controls" aria-label="View selection">
+<main>
+  <div class="page-head">
+    <h1>BLAS benchmarks</h1>
+    <p>BLAS kernels in plain Lean and with NumLean, on the CPU and the GPU, timed against C, OpenBLAS and cuBLAS.
+      How to run them is described in <a href="https://github.com/scilean/NumLeanPerf">NumLeanPerf</a>.</p>
+  </div>
+
+  <div class="controls" role="group" aria-label="View selection">
     <label>Machine <select id="machineSel"></select></label>
     <label>Run <select id="runSel"></select></label>
     <label>Kernel <select id="kernelSel"></select></label>
@@ -28,31 +32,35 @@
       <option value="speedup">Speedup vs baseline</option>
     </select></label>
     <label id="baseLabel">Baseline <select id="baseSel"></select></label>
-  </section>
+  </div>
 
   <div id="badges"></div>
   <p id="kernelDesc" class="muted"></p>
 
-  <main>
-    <section class="card" id="chartCard">
-      <div id="chartWrap"><svg id="chart" role="img" aria-label="Benchmark chart"></svg><div id="tip" role="status" hidden></div></div>
-      <div id="legend" class="legend" role="group" aria-label="Implementations"></div>
-      <p id="notes" class="muted"></p>
-    </section>
+  <div class="window" id="chartCard">
+    <div id="chartWrap"><svg id="chart" role="img" aria-label="Benchmark chart"></svg><div id="tip" role="status" hidden></div></div>
+    <div id="legend" class="legend" role="group" aria-label="Implementations"></div>
+    <p id="notes" class="muted"></p>
+  </div>
 
-    <section class="card">
-      <h2>Numbers</h2>
-      <div class="tableWrap"><table id="table"></table></div>
-    </section>
+  <section>
+    <h2>Numbers</h2>
+    <div class="tableWrap"><table id="table"></table></div>
+  </section>
 
-    <section class="card">
-      <h2>Source</h2>
-      <p class="muted">Source is shown only for the Lean and C tiers; NumLean, OpenBLAS and cuBLAS rows are library calls.</p>
-      <label>Implementation <select id="codeSel"></select></label>
-      <p id="codeMeta" class="muted"></p>
+  <section>
+    <h2>Source</h2>
+    <p class="intro">Source is shown only for the Lean and C tiers; NumLean, OpenBLAS and cuBLAS rows are library calls.</p>
+    <div class="window">
+      <div class="window-head">
+        <label>Implementation <select id="codeSel"></select></label>
+        <p id="codeMeta" class="muted"></p>
+      </div>
       <pre><code id="code"></code></pre>
-    </section>
-  </main>
-  <script src="app.js"></script>
+    </div>
+  </section>
+</main>
+
+<script src="app.js" data-results="../results"></script>
 </body>
 </html>

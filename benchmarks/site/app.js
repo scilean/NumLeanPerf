@@ -94,7 +94,9 @@ if (typeof module !== "undefined") {
 if (typeof document !== "undefined") (function () {
   const $ = (id) => document.getElementById(id);
   const params = new URLSearchParams(location.search);
-  const RESULTS = params.get("results") || "../results";
+  // Where the results are: `?results=`, else the `data-results` of the script tag (the website keeps them next to
+  // the page), else `../results`, their place in this repository.
+  const RESULTS = params.get("results") || document.currentScript?.dataset.results || "../results";
   const state = { index: null, doc: null, hidden: new Set(), sel: {} };
   const docCache = new Map();
   const SVGNS = "http://www.w3.org/2000/svg";
@@ -162,7 +164,7 @@ if (typeof document !== "undefined") (function () {
 
     const views = viewsOf(doc);
     const kernels = Object.keys(doc.kernels).filter((k) => views.some((v) => v[0] === k));
-    const kernel = kernels.includes(state.sel.k) ? state.sel.k : kernels[0];
+    const kernel = kernels.includes(state.sel.k) ? state.sel.k : kernels.includes("gemm") ? "gemm" : kernels[0];
     state.sel.k = kernel;
     fill($("kernelSel"), kernels.map((k) => [k, doc.kernels[k].name]), kernel);
     const layouts = [...new Set(views.filter((v) => v[0] === kernel).map((v) => v[1]))];
@@ -170,7 +172,7 @@ if (typeof document !== "undefined") (function () {
     state.sel.l = layout;
     fill($("layoutSel"), layouts.map((l) => [l, l]), layout);
     const precs = [...new Set(views.filter((v) => v[0] === kernel && v[1] === layout).map((v) => v[2]))];
-    const prec = precs.includes(state.sel.p) ? state.sel.p : precs.includes("f64") ? "f64" : precs[0];
+    const prec = precs.includes(state.sel.p) ? state.sel.p : precs.includes("f32") ? "f32" : precs[0];
     state.sel.p = prec;
     fill($("precSel"), precs.map((p) => [p, p === "f32" ? "Float32" : "Float64"]), prec);
     const metric = ["time", "gflops", "speedup"].includes(state.sel.metric) ? state.sel.metric : "time";
@@ -280,7 +282,7 @@ if (typeof document !== "undefined") (function () {
       if (!q.length) continue;
       el("polyline", { points: q.map((z) => `${X(z.p.n)},${Y(z.v)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": info.dash, "stroke-linejoin": "round" }, svg);
       for (const z of q) drawMarker(svg, info.marker, X(z.p.n), Y(z.v), color);
-      if (direct) { const last = q[q.length - 1]; const t = el("text", { x: X(last.p.n) + 9, y: Y(last.v) + 4, fill: cssVar("--text"), "font-size": 11 }, svg); t.textContent = state.doc.implementations[info.id]?.name || info.id; }
+      if (direct) { const last = q[q.length - 1]; const t = el("text", { x: X(last.p.n) + 9, y: Y(last.v) + 4, fill: cssVar("--fg"), "font-size": 11 }, svg); t.textContent = state.doc.implementations[info.id]?.name || info.id; }
     }
     // hover layer
     const cross = el("line", { y1: T, y2: H - B, stroke: cssVar("--muted"), "stroke-width": 1, visibility: "hidden" }, svg);
@@ -306,7 +308,7 @@ if (typeof document !== "undefined") (function () {
   }
 
   function drawMarker(svg, kind, x, y, color) {
-    const s = 4.5, a = { fill: color, stroke: cssVar("--panel"), "stroke-width": 1.5 };
+    const s = 4.5, a = { fill: color, stroke: cssVar("--surface"), "stroke-width": 1.5 };
     if (kind === "circle") el("circle", { cx: x, cy: y, r: s, ...a }, svg);
     else if (kind === "square") el("rect", { x: x - s, y: y - s, width: 2 * s, height: 2 * s, ...a }, svg);
     else if (kind === "triangle") el("polygon", { points: `${x},${y - s - 1} ${x + s + 1},${y + s} ${x - s - 1},${y + s}`, ...a }, svg);
@@ -349,11 +351,9 @@ if (typeof document !== "undefined") (function () {
     $(id).addEventListener("change", () => { state.sel[key] = $(id).value; refresh(key); });
   }
   $("codeSel").addEventListener("change", () => drawCode(state.sel.k));
-  $("themeBtn").addEventListener("click", () => {
-    const dark = getComputedStyle(document.body).colorScheme === "dark";
-    document.documentElement.dataset.theme = dark ? "light" : "dark";
-    refresh();
-  });
+  // The page around the viewer switches the theme. Some colours of the chart are computed, so draw it again.
+  new MutationObserver(() => { if (state.doc) refresh(); })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   window.addEventListener("hashchange", () => { readHash(); refresh(); });
   window.addEventListener("resize", () => { $("tip").hidden = true; });
 

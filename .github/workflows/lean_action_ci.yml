@@ -1,4 +1,5 @@
-name: Build and Publish Site
+# scilean.github.io publishes the viewer and the results: it takes them from `main` every night.
+name: Check results and viewer
 
 on:
   push:
@@ -10,12 +11,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
-
-concurrency:
-  group: pages
-  cancel-in-progress: false
 
 jobs:
   build:
@@ -31,28 +26,3 @@ jobs:
         run: node --check benchmarks/site/app.js
       - name: Validate result files (submissions must be tuned)
         run: python3 benchmarks/check_results.py --require-tuned benchmarks/results
-
-  deploy-pages:
-    if: github.event_name != 'pull_request'
-    needs: build
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - name: Prepare Pages artifact
-        run: |
-          mkdir -p public/benchmarks
-          cp -R benchmarks/site public/benchmarks/site
-          cp -R benchmarks/results public/benchmarks/results
-          touch public/.nojekyll
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: public
-      - id: deployment
-        uses: actions/deploy-pages@v4
