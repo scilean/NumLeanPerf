@@ -55,7 +55,7 @@ def nlImpls : List Impl :=
         | .f32 => NL.mkCase (inst := Host.tensorRingOpsAuto32) cpu32 k l n
         | .f64 => NL.mkCase (inst := Host.tensorRingOpsAuto64) cpu64 k l n },
     { id := "numlean-cpu-mt", name := "NumLean (all cores)", language := "lean", tier := "numlean-cpu"
-      description := "The same code as numlean-cpu, the process not pinned and NUMLEAN_THREADS unset: the compiled kernels whose groups are independent run on NumLean's pool of threads (the performance cores), by the schedules of the tuned host table; the same bits as one thread."
+      description := "The same code as numlean-cpu, the process not pinned and NUMLEAN_THREADS unset: a launch runs on as many threads of NumLean's pool (the performance cores) as its work is worth, by NumLean's default; the tuned host table chooses how gemm blocks and packs for several threads; the same bits as one thread."
       sources := nlSources fun k => match k with
         | .axpy | .dot => "vecCase" | .gemv | .ger => "matVecCase" | _ => "gemmCase"
       unavailable := fun _ => pure none

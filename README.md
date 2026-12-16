@@ -8,7 +8,7 @@ BLAS kernels in Lean, compared across seven ways of computing them, on every mac
 | `lean-fast` | the same algorithm written for the compiler: `USize`, tail recursion, unchecked access. No tiling, no cache tricks | f64 |
 | `c-naive` | the same loops in C (`-O3 -march=native -ffp-contract=off`, no fast-math): what the Lean code would cost if it were as cheap as C | f32, f64 |
 | `numlean-cpu` | NumLean's host tensor algebra (`TensorRingOps`: generic loops for small sizes, compiled kernels above), one thread, **tuned** | f32, f64 |
-| `numlean-cpu-mt` | the same code on all the performance cores: the compiled kernels whose groups are independent run on NumLean's pool of threads by the schedules of the tuned table (the same bits as one thread) | f32, f64 |
+| `numlean-cpu-mt` | the same code on all the performance cores: a launch runs on as many threads of NumLean's pool as its work is worth (NumLean's default, not tuned); the tuned table chooses how `gemm` blocks and packs for several threads. The same bits as one thread | f32, f64 |
 | `numlean-opencl-gen` | NumLean's generated device kernels (`deviceRingOps32/64`), **tuned** per device | f32, f64 (device needs fp64) |
 | `openblas` | `cblas_{s,d}…` from the system OpenBLAS, one thread | f32, f64 |
 | `openblas-mt` | the same, one thread per physical core | f32, f64 |
@@ -63,8 +63,9 @@ each batch.
 ## Requirements
 
 * Lean and Lake from `lean-toolchain` (via `elan`), SSH access to `github.com:scilean` (NumLeanOpenCL and NumLean are
-  private), `python3`, a C compiler. The first `lake build` compiles NumLean, Mathlib's native code and NumLeanOpenCL and
-  takes a long time and about 15 GB of disk.
+  private), `python3`, a C compiler. Run `lake exe cache get` before the first `lake build` and after every change of
+  Mathlib's version, else Lake compiles Mathlib itself. The first `lake build` compiles NumLean, Mathlib's native code
+  and NumLeanOpenCL and takes a long time and about 15 GB of disk.
 * **OpenBLAS** (`libopenblas.so`, e.g. `sudo apt install libopenblas-dev`; headers are not needed). Detected automatically;
   without it the `openblas` tier is unavailable.
 * **An OpenCL device** with an ICD (e.g. `intel-opencl-icd`, `pocl-opencl-icd`, vendor drivers) and `libOpenCL.so`;
@@ -80,7 +81,8 @@ lake build blasbench                       # the benchmark executable
 .lake/build/bin/blasbench --list           # kernels, tiers, what is available here (JSON)
 .lake/build/bin/blasbench check gemm contig f64 openblas 64    # one call on fresh data, prints a checksum
 benchmarks/run.py --quick                  # a few small sizes of everything (tunes first, see below)
-benchmarks/run.py                          # the full run, writes benchmarks/results/<machine>/<time>.json
+benchmarks/run-full.sh --smoke             # does everything run? the smallest sizes, untuned, into .lake/smoke-results
+benchmarks/run-full.sh                     # the full run, writes benchmarks/results/<machine>/<time>.json
 benchmarks/run.py --kernel gemm --layout contig --prec f64 --impl lean-fast --impl openblas
 ```
 
@@ -104,13 +106,15 @@ size from which a compiled kernel beats the generic loop) by a **tuning table pe
 measured by two tuners and **fixed when the program is built**. Benchmarking NumLean with the default tables (measured on
 someone else's machine) says little about your machine, so `benchmarks/run.py` always does this first:
 
-1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt` (format 2: with the schedules of
-   several threads; it pins its serial phase to `NUMLEAN_TUNE_CORE` itself, which `run.py` sets from `--core`, and
-   measures the schedules on the whole machine, so it runs unpinned),
+1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt` (format 2: with the blocks and
+   packing of `gemm` on several threads; it pins its serial phase to `NUMLEAN_TUNE_CORE` itself, which `run.py` sets
+   from `--core`, and measures the part on several threads on the whole machine, so it runs unpinned; `run.py` stops when
+   the machine was too busy for that part),
 2. `lake exe tuneOpenCL` writes `~/.cache/numlean/opencl/<device>/tuning-v1.txt` (skipped without an OpenCL device),
 3. `NUMLEAN_TUNING=native lake build blasbench` bakes the tables in,
 
-and only then measures. It takes a few minutes. `--no-tune` skips it for development; such a result is marked
+and only then measures. It takes about 10 minutes (the rebuild compiles the kernels that depend on the tables again).
+`--no-tune` skips it for development; such a result is marked
 `"untuned"` and must not be submitted. Run the tuners on an otherwise idle machine, on mains power, ideally pinned to one core
 (`--core N`; on hybrid CPUs choose a performance core, `cat /sys/devices/cpu_core/cpus`).
 
@@ -118,18 +122,20 @@ and only then measures. It takes a few minutes. `--no-tune` skips it for develop
 
 1. Use an idle machine on mains power; close browsers and builds. Laptops: performance governor if you can, and keep
    the GPU idle otherwise.
-2. `git pull`, then `lake build blasbench` once so that the sources are compiled.
-3. Run the full benchmark, which tunes first:
+2. `git pull`, then `lake exe cache get` and `lake build blasbench` once so that the sources are compiled.
+3. Run the full benchmark:
 
    ```sh
-   benchmarks/run.py --core 3            # pick a performance core; takes from 30 minutes to a few hours
+   benchmarks/run-full.sh --core 3       # pick a performance core; about 70 minutes on an i7-1280P
    ```
+
+   It builds the benchmark and the tuners, waits until the machine is quiet, runs `benchmarks/run.py` (tune, rebuild,
+   measure) with the pinning and threads above, and checks the result. It stops on a battery and on a busy machine.
 
    The result is written to `benchmarks/results/<machine-id>/<timestamp>.json`, together with the tuning tables it used
    (`tuning/` next to it), and `benchmarks/results/index.json` is updated. The machine id is the CPU model plus the OpenCL
    device.
-4. Check it: `python3 benchmarks/check_results.py --require-tuned benchmarks/results/<machine-id>/<timestamp>.json`, and
-   look at it in the viewer (`python3 -m http.server -d benchmarks 8000`).
+4. Look at it in the viewer (`python3 -m http.server -d benchmarks 8000`).
 5. Commit `benchmarks/results/<machine-id>/` and `benchmarks/results/index.json` and open a pull request. CI re-checks
    the schema and rejects untuned results.
 
@@ -146,6 +152,7 @@ NumLeanPerf/Blas/c/               naive C, OpenBLAS and cuBLAS backends (core.c)
 NumLeanPerf/Blas/NumLean.lean     NumLean tiers (host and device) over TensorRingOps
 NumLeanPerf/Blas/Cli.lean         `blasbench --list | check | run`
 NumLeanPerf/Blas/Main.lean        the executable (all tiers); MainHost.lean: host tiers only
+benchmarks/run-full.sh            the full suite in one command (and --smoke)
 benchmarks/run.py                 tuning, measuring, writing results
 benchmarks/check_results.py       schema check of a results file
 benchmarks/site/                  the viewer (static; scilean.github.io publishes it with the results every night)

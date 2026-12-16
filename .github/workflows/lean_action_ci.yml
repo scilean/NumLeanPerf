@@ -22,6 +22,8 @@ jobs:
       # does not have. The Lean side is built and measured on the contributor's machine (see README.md).
       - name: Check Python syntax
         run: python3 -m py_compile benchmarks/run.py benchmarks/check_results.py benchmarks/mock_blasbench.py
+      - name: Check shell syntax
+        run: bash -n benchmarks/run-full.sh
       - name: Check website JavaScript syntax
         run: node --check benchmarks/site/app.js
       - name: Validate result files (submissions must be tuned)
