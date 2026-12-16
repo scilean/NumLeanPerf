@@ -8,7 +8,7 @@ BLAS kernels in Lean, compared across seven ways of computing them, on every mac
 | `lean-fast` | the same algorithm written for the compiler: `USize`, tail recursion, unchecked access. No tiling, no cache tricks | f64 |
 | `c-naive` | the same loops in C (`-O3 -march=native -ffp-contract=off`, no fast-math): what the Lean code would cost if it were as cheap as C | f32, f64 |
 | `numlean-cpu` | NumLean's host tensor algebra (`TensorRingOps`: generic loops for small sizes, compiled kernels above), one thread, **tuned** | f32, f64 |
-| `numlean-cpu-mt` | the same code on all the performance cores: the compiled kernels whose groups are independent run on NumLean's pool of threads by the schedules of the tuned table (the same bits as one thread) | f32, f64 |
+| `numlean-cpu-mt` | the same code on all the performance cores: a launch runs on as many threads of NumLean's pool as its work is worth (NumLean's default, not tuned); the tuned table chooses how `gemm` blocks and packs for several threads. The same bits as one thread | f32, f64 |
 | `numlean-opencl-gen` | NumLean's generated device kernels (`deviceRingOps32/64`), **tuned** per device | f32, f64 (device needs fp64) |
 | `openblas` | `cblas_{s,d}…` from the system OpenBLAS, one thread | f32, f64 |
 | `openblas-mt` | the same, one thread per physical core | f32, f64 |
@@ -106,9 +106,10 @@ size from which a compiled kernel beats the generic loop) by a **tuning table pe
 measured by two tuners and **fixed when the program is built**. Benchmarking NumLean with the default tables (measured on
 someone else's machine) says little about your machine, so `benchmarks/run.py` always does this first:
 
-1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt` (format 2: with the schedules of
-   several threads; it pins its serial phase to `NUMLEAN_TUNE_CORE` itself, which `run.py` sets from `--core`, and
-   measures the schedules on the whole machine, so it runs unpinned),
+1. `lake exe numleanTune host` writes `~/.cache/numlean/host/<cpu>/tuning-v2.txt` (format 2: with the blocks and
+   packing of `gemm` on several threads; it pins its serial phase to `NUMLEAN_TUNE_CORE` itself, which `run.py` sets
+   from `--core`, and measures the part on several threads on the whole machine, so it runs unpinned; `run.py` stops when
+   the machine was too busy for that part),
 2. `lake exe tuneOpenCL` writes `~/.cache/numlean/opencl/<device>/tuning-v1.txt` (skipped without an OpenCL device),
 3. `NUMLEAN_TUNING=native lake build blasbench` bakes the tables in,
 
