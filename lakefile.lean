@@ -10,9 +10,9 @@ package «NumLeanPerf» where
 -- The tag v4.37.0-rc2 of both (NumLean 1183feef, NumLeanOpenCL b7553985, whose own pin is the same NumLean): one launch
 -- of a kernel (NumLean's `docs/migrations/2026-12-kernel-launch.md`). NumLean is required directly so that this package
 -- can move it without NumLeanOpenCL.
-require NumLean from git "git@github.com:scilean/NumLean.git" @ "v4.37.0-rc2"
+require NumLean from git "https://github.com/scilean/NumLean.git" @ "v4.37.0-rc2"
 
-require NumLeanOpenCL from git "git@github.com:scilean/NumLeanOpenCL.git" @ "v4.37.0-rc2"
+require NumLeanOpenCL from git "https://github.com/scilean/NumLeanOpenCL.git" @ "v4.37.0-rc2"
 
 /-! ## Optional native libraries
 
