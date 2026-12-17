@@ -10,6 +10,9 @@
 # In this order:
 #   1. build `blasbench` and the two tuners (before the wait, so that the build does not disturb them);
 #   2. wait until the machine is quiet (load average <= MAX_LOAD, default 1.5, for at most 15 min);
+#      MAX_OTHERS (default 1) is the number of CPUs other processes may keep busy while the host tuner measures
+#      the schedules of several threads (NumLean's NUMLEAN_TUNE_MAX_OTHERS); raise it to 1.5 on a machine with a
+#      steady background of about one CPU, the value is in the log;
 #   3. `benchmarks/run.py --core N`: the host tuner, the OpenCL tuner, the rebuild with the new tables, 60 s of
 #      rest, then every kernel, layout, precision, tier and size. Threads and pinning are set there for each tier:
 #      one thread pinned to core N, the tiers `-mt` unpinned on the performance cores;
@@ -102,6 +105,7 @@ if [ $force = 1 ]; then
   out_dir=$PWD/.lake/forced-results
   export NUMLEAN_TUNE_MAX_LOAD=1000 NUMLEAN_TUNE_MAX_OTHERS=1000
 else
+  export NUMLEAN_TUNE_MAX_OTHERS=${MAX_OTHERS:-1}
   for _ in $(seq 90); do
     quiet && break
     echo "load $(cut -d' ' -f1-3 /proc/loadavg), waiting for $max"
@@ -110,7 +114,7 @@ else
   quiet || { ps -eo pcpu,pid,comm --sort=-pcpu | head -8; die "the machine stays busy: stop the programs above, or --force"; }
 fi
 
-echo "== 3. tune, rebuild, measure (load $(cut -d' ' -f1-3 /proc/loadavg), core $core, $(date '+%F %T'))"
+echo "== 3. tune, rebuild, measure (load $(cut -d' ' -f1-3 /proc/loadavg), core $core, others ${NUMLEAN_TUNE_MAX_OTHERS:-}, $(date '+%F %T'))"
 python3 -u benchmarks/run.py --no-build --core "$core" --settle 60 --out-dir "$out_dir"
 sleep 1  # tee writes the log
 out=$(sed -n 's/^wrote //p' "$log" | tail -1)
