@@ -2,6 +2,27 @@
  "schemaVersion": 2,
  "runs": [
   {
+   "file": "Intel_R_Core_TM_i7-9750H_CPU_2.60GHz+NVIDIA_CUDA_NVIDIA_GeForce_RTX_2070_with_Max-Q_Design/2026-12-17T075106Z.json",
+   "machineId": "Intel_R_Core_TM_i7-9750H_CPU_2.60GHz+NVIDIA_CUDA_NVIDIA_GeForce_RTX_2070_with_Max-Q_Design",
+   "machine": {
+    "cpu": "Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz",
+    "logicalCores": 12,
+    "memoryBytes": 67293433856,
+    "os": "Linux-6.8.0-151-generic-x86_64-with-glibc2.39",
+    "gpu": "NVIDIA CUDA / NVIDIA GeForce RTX 2070 with Max-Q Design"
+   },
+   "createdAt": "2026-12-17T07:51:06Z",
+   "tuned": true,
+   "kernels": [
+    "axpy",
+    "dot",
+    "gemm",
+    "gemm-batched",
+    "gemv",
+    "ger"
+   ]
+  },
+  {
    "file": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics/2026-12-17T072443Z.json",
    "machineId": "12th_Gen_Intel_R_Core_TM_i7-1280P+Intel_R_OpenCL_Graphics_Intel_R_Iris_R_Xe_Graphics",
    "machine": {
