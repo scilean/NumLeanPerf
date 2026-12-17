@@ -151,7 +151,10 @@ if (typeof document !== "undefined") (function () {
 
   async function refresh(changed) {
     const ms = machines();
-    const machineId = ms.has(state.sel.m) ? state.sel.m : [...ms.keys()][0];
+    // The machine shown first: the one with double precision on its GPU and cuBLAS (CUDA), when it has results;
+    // else the machine of the newest run.
+    const DEFAULT_MACHINE = "Intel_R_Core_TM_i7-9750H_CPU_2.60GHz+NVIDIA_CUDA_NVIDIA_GeForce_RTX_2070_with_Max-Q_Design";
+    const machineId = ms.has(state.sel.m) ? state.sel.m : ms.has(DEFAULT_MACHINE) ? DEFAULT_MACHINE : [...ms.keys()][0];
     state.sel.m = machineId;
     const runs = ms.get(machineId);
     let run = runs.find((r) => r.file === state.sel.r);
