@@ -1,5 +1,7 @@
 # NumLeanPerf
 
+**This repository is the source code and the data of the [NumLean BLAS benchmarks](https://scilean.github.io/benchmarks/blas/)** on the SciLean website.
+
 BLAS kernels in Lean, compared across seven ways of computing them, on every machine that submits results.
 
 | tier id | what | precisions |
